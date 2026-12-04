@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Datos binarios generados en tiempo de ejecución (se crean desde la app)
+datasets/*
+!datasets/.gitkeep
+models/*
+!models/.gitkeep
+custom_contours/*
+!custom_contours/.gitkeep
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+*.bak
+.vscode/
+.idea/

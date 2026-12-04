@@ -1,0 +1,1476 @@
+(() => {
+  const BLANK_PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
+
+  const state = {
+    families: [],
+    currentFamilyId: 'rosa_polar',
+    params: {},
+    preview: null,
+    activeDatasetId: '',
+    modelReady: false,
+    trainPollTimer: null,
+    benchPollTimer: null,
+    predictBusy: false,
+    predictQueued: false,
+    theta: 0,
+    drawnPoints: [],
+    isDrawing: false,
+    lastUploadedFile: null,
+    latentVec: [0, 0],
+    latentDragging: false,
+    morphA: null,
+    morphB: null,
+    morphRunning: false,
+    morphTimer: null,
+    morphStep: 0,
+  };
+
+  const el = {
+    btnDemoBootstrap: document.getElementById('btnDemoBootstrap'),
+    familySelect: document.getElementById('familySelect'),
+    btnDeleteCustom: document.getElementById('btnDeleteCustom'),
+    familyDesc: document.getElementById('familyDesc'),
+    imageUploadInput: document.getElementById('imageUploadInput'),
+    chkUploadAdaptive: document.getElementById('chkUploadAdaptive'),
+    chkUploadInvert: document.getElementById('chkUploadInvert'),
+    btnReprocessUpload: document.getElementById('btnReprocessUpload'),
+    lblInvertImage: document.getElementById('lblInvertImage'),
+    invertImageInput: document.getElementById('invertImageInput'),
+    btnToggleDrawPad: document.getElementById('btnToggleDrawPad'),
+    drawPadBox: document.getElementById('drawPadBox'),
+    drawPadCanvas: document.getElementById('drawPadCanvas'),
+    btnClearDrawPad: document.getElementById('btnClearDrawPad'),
+    btnSaveDrawnContour: document.getElementById('btnSaveDrawnContour'),
+    btnInvertDrawn: document.getElementById('btnInvertDrawn'),
+    paramsContainer: document.getElementById('paramsContainer'),
+    btnResetParams: document.getElementById('btnResetParams'),
+    btnRandomParams: document.getElementById('btnRandomParams'),
+    btnAppendSample: document.getElementById('btnAppendSample'),
+    datasetIdInput: document.getElementById('datasetIdInput'),
+    sampleCountInput: document.getElementById('sampleCountInput'),
+    btnGenerateDataset: document.getElementById('btnGenerateDataset'),
+    btnDownloadZip: document.getElementById('btnDownloadZip'),
+    btnInspectDataset: document.getElementById('btnInspectDataset'),
+    datasetStatusText: document.getElementById('datasetStatusText'),
+    datasetSelector: document.getElementById('datasetSelector'),
+    btnDeleteDataset: document.getElementById('btnDeleteDataset'),
+    liveCanvas: document.getElementById('liveCanvas'),
+    livePngPreview: document.getElementById('livePngPreview'),
+    liveFormulaText: document.getElementById('liveFormulaText'),
+    energyBadge: document.getElementById('energyBadge'),
+    toggleEpicycles: document.getElementById('toggleEpicycles'),
+    galleryGrid: document.getElementById('galleryGrid'),
+    epochsInput: document.getElementById('epochsInput'),
+    btnTrainModel: document.getElementById('btnTrainModel'),
+    btnExportBundle: document.getElementById('btnExportBundle'),
+    trainStatusBadge: document.getElementById('trainStatusBadge'),
+    trainErrorBadge: document.getElementById('trainErrorBadge'),
+    trainIouBadge: document.getElementById('trainIouBadge'),
+    lossChart: document.getElementById('lossChart'),
+    btnRunBenchmark: document.getElementById('btnRunBenchmark'),
+    benchChart: document.getElementById('benchChart'),
+    benchStatusText: document.getElementById('benchStatusText'),
+    latentPadCanvas: document.getElementById('latentPadCanvas'),
+    latent2dVal: document.getElementById('latent2dVal'),
+    btnResetLatent: document.getElementById('btnResetLatent'),
+    latentNoiseInput: document.getElementById('latentNoiseInput'),
+    latentNoiseVal: document.getElementById('latentNoiseVal'),
+    btnSetA: document.getElementById('btnSetA'),
+    btnSetB: document.getElementById('btnSetB'),
+    btnMorphToggle: document.getElementById('btnMorphToggle'),
+    morphSlider: document.getElementById('morphSlider'),
+    morphStatusText: document.getElementById('morphStatusText'),
+    btnUnseenRandom: document.getElementById('btnUnseenRandom'),
+    btnSavePosterPng: document.getElementById('btnSavePosterPng'),
+    aiPointsCanvas: document.getElementById('aiPointsCanvas'),
+    gtPointsCanvas: document.getElementById('gtPointsCanvas'),
+    overlayCanvas: document.getElementById('overlayCanvas'),
+    aiImageOut: document.getElementById('aiImageOut'),
+    gtImageOut: document.getElementById('gtImageOut'),
+    inferErrStat: document.getElementById('inferErrStat'),
+    inferIouStat: document.getElementById('inferIouStat'),
+    spectrumChart: document.getElementById('spectrumChart'),
+    invertEstimateNote: document.getElementById('invertEstimateNote'),
+    pillDataset: document.getElementById('pillDataset'),
+    pillTrain: document.getElementById('pillTrain'),
+    pillInfer: document.getElementById('pillInfer'),
+    inspectorModal: document.getElementById('inspectorModal'),
+    btnCloseInspector: document.getElementById('btnCloseInspector'),
+    inspectorTensors: document.getElementById('inspectorTensors'),
+    inspectorTable: document.getElementById('inspectorTable'),
+  };
+
+  function currentSchema() {
+    return state.families.find((f) => f.id === state.currentFamilyId) || state.families[0];
+  }
+
+  async function apiJson(url, opts = {}) {
+    const res = await fetch(url, opts);
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || `Error HTTP ${res.status}`);
+    }
+    return data;
+  }
+
+  function renderFamilyOptions() {
+    el.familySelect.innerHTML = '';
+    for (const fam of state.families) {
+      const opt = document.createElement('option');
+      opt.value = fam.id;
+      opt.textContent = `[${fam.category}] ${fam.name}`;
+      if (fam.id === state.currentFamilyId) opt.selected = true;
+      el.familySelect.appendChild(opt);
+    }
+    el.btnDeleteCustom.disabled = !String(state.currentFamilyId || '').startsWith('custom_');
+  }
+
+  function resetParamsToDefault() {
+    const schema = currentSchema();
+    if (!schema) return;
+    state.params = {};
+    for (const p of schema.params) {
+      state.params[p.key] = p.default;
+    }
+  }
+
+  function sampleRandomParamsForSchema(schema) {
+    const out = {};
+    for (const p of schema.params) {
+      const val = p.min + Math.random() * (p.max - p.min);
+      out[p.key] = p.is_int ? Math.round(val) : Number(val.toFixed(2));
+    }
+    return out;
+  }
+
+  function randomizeParams() {
+    const schema = currentSchema();
+    if (!schema) return;
+    state.params = sampleRandomParamsForSchema(schema);
+  }
+
+  let previewTimer = null;
+  function schedulePreview(immediate = false) {
+    if (previewTimer) clearTimeout(previewTimer);
+    if (immediate) {
+      refreshPreview();
+    } else {
+      previewTimer = setTimeout(refreshPreview, 45);
+    }
+  }
+
+  function renderSliders() {
+    const schema = currentSchema();
+    if (!schema) return;
+    el.familyDesc.textContent = schema.description;
+    el.paramsContainer.innerHTML = '';
+
+    for (const p of schema.params) {
+      const wrap = document.createElement('div');
+      wrap.className = 'slider-item';
+      const val = state.params[p.key] ?? p.default;
+
+      const top = document.createElement('div');
+      top.className = 'slider-top';
+      const lbl = document.createElement('span');
+      lbl.textContent = p.label;
+      const readout = document.createElement('span');
+      readout.className = 'mono';
+      readout.textContent = `${p.is_int ? Math.round(val) : Number(val).toFixed(2)}${p.unit || ''}`;
+      top.append(lbl, readout);
+
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(p.min);
+      range.max = String(p.max);
+      range.step = String(p.step);
+      range.value = String(val);
+      range.addEventListener('input', () => {
+        stopMorph();
+        const num = p.is_int ? Math.round(Number(range.value)) : Number(range.value);
+        state.params[p.key] = num;
+        readout.textContent = `${p.is_int ? num : num.toFixed(2)}${p.unit || ''}`;
+        schedulePreview();
+      });
+
+      wrap.append(top, range);
+      el.paramsContainer.appendChild(wrap);
+    }
+  }
+
+  async function refreshPreview() {
+    try {
+      const data = await apiJson('/api/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ family_id: state.currentFamilyId, params: state.params }),
+      });
+      state.preview = data;
+      el.livePngPreview.src = data.image_b64;
+      el.liveFormulaText.textContent = data.formula_str;
+      el.energyBadge.textContent = `Energía: ${data.energy_pct}%`;
+      if (!state.modelReady && Array.isArray(data.spectrum)) {
+        drawSpectrumChart(data.spectrum, null);
+      }
+
+      if (state.modelReady && state.activeDatasetId && !state.morphRunning) {
+        runInferencePreview();
+      }
+    } catch (err) {
+      el.datasetStatusText.textContent = err.message;
+    }
+  }
+
+  function drawLiveStage() {
+    const canvas = el.liveCanvas;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const scale = w * 0.43;
+
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+    ctx.lineWidth = 1;
+    for (const rFrac of [0.25, 0.5, 0.75]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, scale * rFrac * 1.15, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, 12);
+    ctx.lineTo(cx, h - 12);
+    ctx.moveTo(12, cy);
+    ctx.lineTo(w - 12, cy);
+    ctx.stroke();
+
+    const data = state.preview;
+    if (data && Array.isArray(data.points) && data.points.length > 2) {
+      const pts = data.points;
+      ctx.save();
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => {
+        const px = cx + x * scale;
+        const py = cy + y * scale;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.10)';
+      ctx.fill();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      ctx.restore();
+
+      if (el.toggleEpicycles.checked && Array.isArray(data.epicycles)) {
+        let curX = cx;
+        let curY = cy;
+        const epis = data.epicycles.slice(0, 22);
+        for (let i = 0; i < epis.length; i++) {
+          const ep = epis[i];
+          const ang = ep.k * state.theta + ep.phase;
+          const rad = ep.amp * scale;
+          const nextX = curX + rad * Math.cos(ang);
+          const nextY = curY + rad * Math.sin(ang);
+
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(167, 139, 250, 0.34)' : 'rgba(34, 211, 238, 0.28)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(curX, curY, Math.max(0.5, rad), 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
+          ctx.lineWidth = i < 3 ? 1.8 : 1;
+          ctx.beginPath();
+          ctx.moveTo(curX, curY);
+          ctx.lineTo(nextX, nextY);
+          ctx.stroke();
+
+          curX = nextX;
+          curY = nextY;
+        }
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.arc(curX, curY, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    state.theta = (state.theta + 0.022) % (Math.PI * 2);
+    requestAnimationFrame(drawLiveStage);
+  }
+
+  function renderDrawPad() {
+    const canvas = el.drawPadCanvas;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0);
+    ctx.lineTo(w / 2, h);
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    if (state.drawnPoints.length === 0) {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.font = '11px Plus Jakarta Sans, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Arrastra aquí para dibujar tu figura', w / 2, h / 2 - 8);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    state.drawnPoints.forEach(([x, y], idx) => {
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    if (!state.isDrawing && state.drawnPoints.length >= 6) {
+      ctx.closePath();
+    }
+    ctx.stroke();
+  }
+
+  function syncInvertButtonState() {
+    el.btnInvertDrawn.disabled = !(state.modelReady && state.drawnPoints.length >= 6);
+    el.invertImageInput.disabled = !state.modelReady;
+    el.lblInvertImage.classList.toggle('disabled-chip', !state.modelReady);
+  }
+
+  function initDrawPad() {
+    const canvas = el.drawPadCanvas;
+    const toLocalXY = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      return [
+        ((ev.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width,
+        ((ev.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height,
+      ];
+    };
+
+    canvas.addEventListener('pointerdown', (ev) => {
+      state.isDrawing = true;
+      canvas.setPointerCapture(ev.pointerId);
+      state.drawnPoints = [toLocalXY(ev)];
+      renderDrawPad();
+    });
+
+    canvas.addEventListener('pointermove', (ev) => {
+      if (!state.isDrawing) return;
+      const pt = toLocalXY(ev);
+      const last = state.drawnPoints[state.drawnPoints.length - 1];
+      if (!last || Math.hypot(pt[0] - last[0], pt[1] - last[1]) >= 2.5) {
+        state.drawnPoints.push(pt);
+        renderDrawPad();
+      }
+    });
+
+    const endStroke = () => {
+      if (!state.isDrawing) return;
+      state.isDrawing = false;
+      renderDrawPad();
+      syncInvertButtonState();
+    };
+    canvas.addEventListener('pointerup', endStroke);
+    canvas.addEventListener('pointercancel', endStroke);
+    renderDrawPad();
+  }
+
+  async function refreshDatasetList(selectId = null) {
+    const data = await apiJson('/api/datasets');
+    const items = data.datasets || [];
+    el.datasetSelector.innerHTML = '';
+
+    if (items.length === 0) {
+      const opt = document.createElement('option');
+      opt.value = '';
+      opt.textContent = 'Sin datasets aún';
+      el.datasetSelector.appendChild(opt);
+      state.activeDatasetId = '';
+      state.modelReady = false;
+      el.btnDownloadZip.disabled = true;
+      el.btnInspectDataset.disabled = true;
+      el.btnDeleteDataset.disabled = true;
+      el.btnTrainModel.disabled = true;
+      el.btnRunBenchmark.disabled = true;
+      el.btnExportBundle.disabled = true;
+      el.btnUnseenRandom.disabled = true;
+      el.btnMorphToggle.disabled = true;
+      el.pillDataset.classList.remove('done');
+      el.galleryGrid.innerHTML =
+        '<div class="empty-state">Ajusta parámetros y guarda variaciones o genera un lote para poblar el dataset.</div>';
+      el.datasetStatusText.textContent = 'Listo para generar muestras etiquetadas.';
+      await checkTrainingState('');
+      drawBenchmarkChart([]);
+      return;
+    }
+
+    for (const ds of items) {
+      const opt = document.createElement('option');
+      opt.value = ds.dataset_id;
+      opt.textContent = `${ds.dataset_id} (${ds.count} imgs · ${ds.family_id})`;
+      el.datasetSelector.appendChild(opt);
+    }
+
+    const chosen = selectId && items.some((d) => d.dataset_id === selectId) ? selectId : items[0].dataset_id;
+    el.datasetSelector.value = chosen;
+    await selectDataset(chosen);
+  }
+
+  async function selectDataset(datasetId) {
+    stopMorph();
+    if (!datasetId) return;
+    state.activeDatasetId = datasetId;
+    el.datasetIdInput.value = datasetId;
+    el.btnDownloadZip.disabled = false;
+    el.btnInspectDataset.disabled = false;
+    el.btnDeleteDataset.disabled = false;
+    el.btnTrainModel.disabled = false;
+    el.pillDataset.classList.add('done');
+
+    const details = await apiJson(`/api/datasets/${encodeURIComponent(datasetId)}?limit=36`);
+    const manifest = details.manifest;
+    const samples = details.samples || [];
+    el.btnRunBenchmark.disabled = Number(manifest.count || 0) < 20;
+
+    if (state.families.some((f) => f.id === manifest.family_id) && state.currentFamilyId !== manifest.family_id) {
+      state.currentFamilyId = manifest.family_id;
+      renderFamilyOptions();
+      resetParamsToDefault();
+      state.morphA = null;
+      state.morphB = null;
+      updateMorphLabel();
+      renderSliders();
+      schedulePreview(true);
+    }
+
+    el.galleryGrid.innerHTML = '';
+    for (const s of samples) {
+      const card = document.createElement('div');
+      card.className = 'gallery-item';
+      const img = document.createElement('img');
+      const fname = s.image_file.split('/').pop();
+      img.src = `/api/datasets/${encodeURIComponent(datasetId)}/images/${encodeURIComponent(fname)}?t=${Date.now()}`;
+      img.alt = s.sample_id;
+
+      const entries = Object.entries(s.params || {}).slice(0, 2);
+      const cap = document.createElement('span');
+      cap.textContent = entries.map(([k, v]) => `${k.slice(0, 4)}=${Number(v).toFixed(Number.isInteger(v) ? 0 : 1)}`).join(' ');
+
+      card.title = `${s.sample_id} · ${s.formula_str}`;
+      card.addEventListener('click', () => {
+        stopMorph();
+        Object.assign(state.params, s.params);
+        renderSliders();
+        schedulePreview(true);
+      });
+      card.append(img, cap);
+      el.galleryGrid.appendChild(card);
+    }
+
+    el.datasetStatusText.textContent = `Dataset '${datasetId}' listo (${manifest.count} imágenes + CSV + NPZ).`;
+    await Promise.all([checkTrainingState(datasetId), checkBenchmarkState(datasetId)]);
+  }
+
+  function drawLossChart(history) {
+    const canvas = el.lossChart;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!history || history.length < 2) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '12px JetBrains Mono, monospace';
+      ctx.fillText('Curva de entrenamiento PyTorch (Train vs Validación)', 18, h / 2 + 4);
+      return;
+    }
+
+    const pad = 16;
+    const vals = history.flatMap((r) => [r.train_loss, r.val_loss]);
+    const maxV = Math.max(0.5, ...vals);
+
+    const plotSeries = (key, color) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      history.forEach((row, i) => {
+        const x = pad + (i / Math.max(1, history.length - 1)) * (w - pad * 2);
+        const y = h - pad - (row[key] / maxV) * (h - pad * 2);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+
+    plotSeries('train_loss', '#22d3ee');
+    plotSeries('val_loss', '#a78bfa');
+
+    ctx.font = '11px JetBrains Mono, monospace';
+    ctx.fillStyle = '#22d3ee';
+    ctx.fillText(`Train: ${history[history.length - 1].train_loss.toFixed(3)}`, pad, 14);
+    ctx.fillStyle = '#a78bfa';
+    ctx.fillText(`Val: ${history[history.length - 1].val_loss.toFixed(3)}`, pad + 115, 14);
+  }
+
+  function drawBenchmarkChart(points) {
+    const canvas = el.benchChart;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!points || points.length === 0) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillText('Escalamiento: Tamaño del dataset (N) → Error px e IoU %', 16, h / 2 + 4);
+      return;
+    }
+
+    const padX = 88;
+    const padY = 18;
+    const maxErr = Math.max(25, ...points.map((p) => p.val_point_error_px));
+
+    // Línea de IoU (%) en esmeralda
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    points.forEach((p, idx) => {
+      const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
+      const y = h - padY - (p.val_image_iou_pct / 100) * (h - padY * 2);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // Línea de Error (px) en ámbar
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    points.forEach((p, idx) => {
+      const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
+      const y = h - padY - (p.val_point_error_px / maxErr) * (h - padY * 2);
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    ctx.font = '10px JetBrains Mono, monospace';
+    points.forEach((p, idx) => {
+      const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
+      const yErr = h - padY - (p.val_point_error_px / maxErr) * (h - padY * 2);
+      const yIou = h - padY - (p.val_image_iou_pct / 100) * (h - padY * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(x, yErr, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#34d399';
+      ctx.beginPath();
+      ctx.arc(x, yIou, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.textAlign = 'center';
+      ctx.fillText(`N=${p.train_samples}: ${p.val_point_error_px}px / ${Math.round(p.val_image_iou_pct)}%`, x, h - 4);
+    });
+    ctx.textAlign = 'left';
+  }
+
+  function drawSpectrumChart(gtSpectrum, aiSpectrum) {
+    const canvas = el.spectrumChart;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!gtSpectrum || gtSpectrum.length === 0) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '11px JetBrains Mono, monospace';
+      ctx.fillText('Espectro de frecuencias |cₖ| aparecerá al evaluar la curva.', 16, h / 2 + 4);
+      return;
+    }
+
+    const n = gtSpectrum.length;
+    const maxAmp = Math.max(
+      0.08,
+      ...gtSpectrum.map((d) => d.amp),
+      ...((aiSpectrum || []).map((d) => d.amp)),
+    );
+    const padL = 24;
+    const padR = 16;
+    const padB = 18;
+    const padT = 10;
+    const groupW = (w - padL - padR) / n;
+    const barW = aiSpectrum ? Math.max(6, groupW * 0.34) : Math.max(8, groupW * 0.56);
+
+    ctx.font = '10px JetBrains Mono, monospace';
+    for (let i = 0; i < n; i++) {
+      const gx = padL + i * groupW + groupW * 0.14;
+      const gtH = (gtSpectrum[i].amp / maxAmp) * (h - padT - padB);
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.86)';
+      ctx.fillRect(gx, h - padB - gtH, barW, Math.max(1, gtH));
+
+      if (aiSpectrum && aiSpectrum[i]) {
+        const aiH = (aiSpectrum[i].amp / maxAmp) * (h - padT - padB);
+        ctx.fillStyle = 'rgba(167, 139, 250, 0.88)';
+        ctx.fillRect(gx + barW + 2, h - padB - aiH, barW, Math.max(1, aiH));
+      }
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.textAlign = 'center';
+      ctx.fillText(`k${gtSpectrum[i].k}`, gx + barW, h - 4);
+    }
+    ctx.textAlign = 'left';
+  }
+
+  async function checkTrainingState(datasetId) {
+    if (!datasetId) {
+      drawLossChart([]);
+      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.textContent = 'Sin modelo entrenado';
+      el.trainErrorBadge.textContent = 'Error val: — px';
+      el.trainIouBadge.textContent = 'IoU imagen: — %';
+      el.aiImageOut.src = BLANK_PIXEL;
+      el.gtImageOut.src = BLANK_PIXEL;
+      drawContourCanvas(el.aiPointsCanvas, []);
+      drawContourCanvas(el.gtPointsCanvas, []);
+      drawContourCanvas(el.overlayCanvas, []);
+      el.inferErrStat.textContent = '— px';
+      el.inferIouStat.textContent = '— %';
+      syncInvertButtonState();
+      return;
+    }
+
+    const st = await apiJson(`/api/train/${encodeURIComponent(datasetId)}`);
+    drawLossChart(st.history);
+
+    if (st.status === 'running') {
+      el.trainStatusBadge.className = 'badge badge-cyan';
+      el.trainStatusBadge.textContent = `Entrenando ${st.current_epoch}/${st.epochs} (${st.elapsed_sec}s)`;
+      el.btnTrainModel.disabled = true;
+      state.modelReady = false;
+      el.btnUnseenRandom.disabled = true;
+      el.btnSavePosterPng.disabled = true;
+      el.btnExportBundle.disabled = true;
+      el.btnMorphToggle.disabled = true;
+      el.morphSlider.disabled = true;
+      syncInvertButtonState();
+      if (!state.trainPollTimer) {
+        state.trainPollTimer = setInterval(() => checkTrainingState(datasetId), 350);
+      }
+      return;
+    }
+
+    if (state.trainPollTimer) {
+      clearInterval(state.trainPollTimer);
+      state.trainPollTimer = null;
+    }
+    el.btnTrainModel.disabled = !state.activeDatasetId;
+
+    if (st.status === 'completed' || st.model_ready) {
+      state.modelReady = true;
+      el.btnUnseenRandom.disabled = false;
+      el.btnSavePosterPng.disabled = false;
+      el.btnExportBundle.disabled = false;
+      el.btnMorphToggle.disabled = false;
+      el.morphSlider.disabled = false;
+      syncInvertButtonState();
+      el.pillTrain.classList.add('done');
+      el.pillInfer.classList.add('active');
+      el.trainStatusBadge.className = 'badge badge-ok';
+      el.trainStatusBadge.textContent = `Entrenado (${(st.metrics.device || 'cpu').toUpperCase()} · ${st.metrics.elapsed_sec || st.elapsed_sec}s)`;
+      el.trainErrorBadge.textContent = `Error val: ${st.metrics.val_point_error_px ?? '—'} px`;
+      el.trainIouBadge.textContent = `IoU val: ${st.metrics.val_image_iou_pct ?? '—'} %`;
+      runInferencePreview();
+    } else if (st.status === 'error') {
+      state.modelReady = false;
+      el.btnUnseenRandom.disabled = true;
+      el.btnSavePosterPng.disabled = true;
+      el.btnExportBundle.disabled = true;
+      el.btnMorphToggle.disabled = true;
+      el.morphSlider.disabled = true;
+      syncInvertButtonState();
+      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.textContent = `Error: ${st.error}`;
+    } else {
+      state.modelReady = false;
+      el.btnUnseenRandom.disabled = true;
+      el.btnSavePosterPng.disabled = true;
+      el.btnExportBundle.disabled = true;
+      el.btnMorphToggle.disabled = true;
+      el.morphSlider.disabled = true;
+      syncInvertButtonState();
+      el.pillTrain.classList.remove('done');
+      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.textContent = 'Sin modelo entrenado';
+      el.trainErrorBadge.textContent = 'Error val: — px';
+      el.trainIouBadge.textContent = 'IoU imagen: — %';
+      el.aiImageOut.src = BLANK_PIXEL;
+      el.gtImageOut.src = BLANK_PIXEL;
+      drawContourCanvas(el.aiPointsCanvas, []);
+      drawContourCanvas(el.gtPointsCanvas, []);
+      drawContourCanvas(el.overlayCanvas, []);
+      el.inferErrStat.textContent = '— px';
+      el.inferIouStat.textContent = '— %';
+    }
+  }
+
+  async function checkBenchmarkState(datasetId) {
+    if (!datasetId) {
+      drawBenchmarkChart([]);
+      return;
+    }
+    try {
+      const bst = await apiJson(`/api/benchmark/${encodeURIComponent(datasetId)}`);
+      drawBenchmarkChart(bst.points);
+      if (bst.status === 'running') {
+        el.btnRunBenchmark.disabled = true;
+        el.benchStatusText.textContent = `Benchmark paso ${bst.current_step}/${bst.total_steps} (${bst.elapsed_sec}s)...`;
+        if (!state.benchPollTimer) {
+          state.benchPollTimer = setInterval(() => checkBenchmarkState(datasetId), 450);
+        }
+        return;
+      }
+      if (state.benchPollTimer) {
+        clearInterval(state.benchPollTimer);
+        state.benchPollTimer = null;
+      }
+      el.btnRunBenchmark.disabled = !state.activeDatasetId;
+      if (bst.status === 'completed' && bst.points.length > 0) {
+        const first = bst.points[0];
+        const last = bst.points[bst.points.length - 1];
+        el.benchStatusText.textContent = `Escalamiento listo (${bst.elapsed_sec}s): N=${first.train_samples} (${first.val_point_error_px}px) → N=${last.train_samples} (${last.val_point_error_px}px, IoU ${last.val_image_iou_pct}%).`;
+      } else if (bst.status === 'error') {
+        el.benchStatusText.textContent = `Error en benchmark: ${bst.error}`;
+      } else {
+        el.benchStatusText.textContent = 'Compara error de validación usando 25%, 60% y 100% de las muestras generadas.';
+      }
+    } catch {
+      // Ignorar si cambia el dataset durante el sondeo
+    }
+  }
+
+  function drawContourCanvas(canvas, ptsList) {
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const cx = w / 2;
+    const cy = h / 2;
+    const scale = w * 0.43;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, 8);
+    ctx.lineTo(cx, h - 8);
+    ctx.moveTo(8, cy);
+    ctx.lineTo(w - 8, cy);
+    ctx.stroke();
+
+    for (const item of ptsList) {
+      const { pts, color, dashed } = item;
+      if (!pts || pts.length < 3) continue;
+      ctx.save();
+      if (dashed) ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      pts.forEach(([x, y], idx) => {
+        const px = cx + x * scale;
+        const py = cy + y * scale;
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function applyPredictionBundle(data) {
+    el.aiImageOut.src = data.ai_image_b64;
+    el.gtImageOut.src = data.gt_image_b64;
+    drawContourCanvas(el.aiPointsCanvas, [{ pts: data.ai_points, color: '#a78bfa' }]);
+    drawContourCanvas(el.gtPointsCanvas, [{ pts: data.gt_points, color: '#22d3ee' }]);
+    drawContourCanvas(el.overlayCanvas, [
+      { pts: data.gt_points, color: '#22d3ee', dashed: false },
+      { pts: data.ai_points, color: '#a78bfa', dashed: true },
+    ]);
+    el.inferErrStat.textContent = `${data.comparison.point_error_px_256} px`;
+    el.inferIouStat.textContent = `${data.comparison.image_iou_pct} %`;
+    drawSpectrumChart(data.gt_spectrum, data.ai_spectrum);
+    el.pillInfer.classList.add('done');
+  }
+
+  function renderLatentPad() {
+    const canvas = el.latentPadCanvas;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0);
+    ctx.lineTo(w / 2, h);
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    const [z1, z2] = state.latentVec;
+    const px = ((z1 + 2.0) / 4.0) * w;
+    const py = ((-z2 + 2.0) / 4.0) * h;
+
+    ctx.fillStyle = '#a78bfa';
+    ctx.beginPath();
+    ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    el.latent2dVal.textContent = `${z1.toFixed(1)}, ${z2.toFixed(1)}`;
+  }
+
+  function initLatentPad() {
+    const canvas = el.latentPadCanvas;
+    const updateFromEvent = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const nx = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+      const ny = Math.max(0, Math.min(1, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+      state.latentVec = [Number((nx * 4.0 - 2.0).toFixed(2)), Number(((1.0 - ny) * 4.0 - 2.0).toFixed(2))];
+      renderLatentPad();
+      if (state.modelReady && !state.morphRunning) runInferencePreview();
+    };
+    canvas.addEventListener('pointerdown', (ev) => {
+      state.latentDragging = true;
+      canvas.setPointerCapture(ev.pointerId);
+      updateFromEvent(ev);
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      if (state.latentDragging) updateFromEvent(ev);
+    });
+    const endDrag = () => {
+      state.latentDragging = false;
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+    renderLatentPad();
+  }
+
+  function activeLatentVecPayload() {
+    return Math.abs(state.latentVec[0]) > 1e-3 || Math.abs(state.latentVec[1]) > 1e-3 ? state.latentVec : null;
+  }
+
+  async function runInferencePreview() {
+    if (!state.modelReady || !state.activeDatasetId) return;
+    if (state.predictBusy) {
+      state.predictQueued = true;
+      return;
+    }
+    state.predictBusy = true;
+    try {
+      const data = await apiJson('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset_id: state.activeDatasetId,
+          params: state.params,
+          latent_noise_std: Number(el.latentNoiseInput.value || 0),
+          seed: Math.floor(Math.random() * 9999),
+          latent_vec: activeLatentVecPayload(),
+        }),
+      });
+      applyPredictionBundle(data);
+    } catch {
+      // Silenciar si cambia de familia o dataset durante polling
+    } finally {
+      state.predictBusy = false;
+      if (state.predictQueued) {
+        state.predictQueued = false;
+        runInferencePreview();
+      }
+    }
+  }
+
+  function updateMorphLabel() {
+    if (state.morphRunning) return;
+    if (state.morphA && state.morphB) el.morphStatusText.textContent = 'A y B listos';
+    else if (state.morphA) el.morphStatusText.textContent = 'A fijado';
+    else if (state.morphB) el.morphStatusText.textContent = 'B fijado';
+    else el.morphStatusText.textContent = 'A/B libre';
+  }
+
+  function stopMorph() {
+    if (!state.morphRunning) return;
+    state.morphRunning = false;
+    if (state.morphTimer) {
+      clearTimeout(state.morphTimer);
+      state.morphTimer = null;
+    }
+    el.btnMorphToggle.textContent = '▶ Morph A→B';
+    updateMorphLabel();
+  }
+
+  function ensureMorphEndpoints() {
+    const schema = currentSchema();
+    if (!state.morphA) state.morphA = { ...state.params };
+    if (!state.morphB && schema) state.morphB = sampleRandomParamsForSchema(schema);
+    return schema;
+  }
+
+  async function applyMorphAt(t) {
+    const schema = ensureMorphEndpoints();
+    if (!schema || !state.modelReady || !state.activeDatasetId) return;
+    const interp = {};
+    for (const p of schema.params) {
+      const a = Number(state.morphA[p.key] ?? p.default);
+      const b = Number(state.morphB[p.key] ?? p.default);
+      const v = a + (b - a) * t;
+      interp[p.key] = p.is_int ? Math.round(v) : Number(v.toFixed(3));
+    }
+    state.params = interp;
+    renderSliders();
+    el.morphSlider.value = t.toFixed(2);
+    el.morphStatusText.textContent = `t=${t.toFixed(2)}`;
+
+    const [prevRes, predRes] = await Promise.all([
+      apiJson('/api/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ family_id: state.currentFamilyId, params: state.params }),
+      }),
+      apiJson('/api/predict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dataset_id: state.activeDatasetId,
+          params: state.params,
+          latent_noise_std: Number(el.latentNoiseInput.value || 0),
+          seed: 42,
+          latent_vec: activeLatentVecPayload(),
+        }),
+      }),
+    ]);
+    state.preview = prevRes;
+    el.livePngPreview.src = prevRes.image_b64;
+    el.liveFormulaText.textContent = prevRes.formula_str;
+    el.energyBadge.textContent = `Energía: ${prevRes.energy_pct}%`;
+    applyPredictionBundle(predRes);
+  }
+
+  async function stepMorphLoop() {
+    if (!state.morphRunning || !state.modelReady || !state.activeDatasetId) {
+      stopMorph();
+      return;
+    }
+    // Onda triangular suave 0 -> 1 -> 0
+    const phase = (state.morphStep % 40) / 20.0;
+    const t = phase <= 1.0 ? phase : 2.0 - phase;
+    state.morphStep += 1;
+
+    try {
+      await applyMorphAt(t);
+    } catch {
+      stopMorph();
+      return;
+    }
+
+    if (state.morphRunning) {
+      state.morphTimer = setTimeout(stepMorphLoop, 110);
+    }
+  }
+
+  async function uploadContourFile(file) {
+    stopMorph();
+    state.lastUploadedFile = file;
+    el.btnReprocessUpload.classList.remove('hidden');
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('label', file.name.replace(/\.[^.]+$/, ''));
+    fd.append('mode', el.chkUploadAdaptive.checked ? 'adaptive' : 'auto');
+    fd.append('invert', el.chkUploadInvert.checked ? 'true' : 'false');
+    el.datasetStatusText.textContent = 'Extrayendo contorno FFT de tu imagen...';
+    const res = await apiJson('/api/upload-image', { method: 'POST', body: fd });
+    const famData = await apiJson('/api/families');
+    state.families = famData.families;
+    state.currentFamilyId = res.family_id;
+    renderFamilyOptions();
+    resetParamsToDefault();
+    renderSliders();
+    el.datasetIdInput.value = `${res.family_id}_ds`;
+    schedulePreview(true);
+    el.datasetStatusText.textContent = `Contorno FFT extraído y guardado de '${file.name}'.`;
+  }
+
+  async function applyInversionResult(res, labelPrefix) {
+    Object.assign(state.params, res.estimated_params);
+    renderSliders();
+    applyPredictionBundle(res);
+    const prev = await apiJson('/api/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ family_id: state.currentFamilyId, params: state.params }),
+    });
+    state.preview = prev;
+    el.livePngPreview.src = prev.image_b64;
+    el.liveFormulaText.textContent = prev.formula_str;
+    el.energyBadge.textContent = `Energía: ${prev.energy_pct}%`;
+    const summary = Object.entries(res.estimated_params).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(', ');
+    el.invertEstimateNote.textContent = `${labelPrefix}: ${summary}`;
+  }
+
+  function bindEvents() {
+    el.btnDemoBootstrap.addEventListener('click', async () => {
+      stopMorph();
+      el.btnDemoBootstrap.disabled = true;
+      el.datasetStatusText.textContent = 'Preparando demo oficial (320 muestras + PyTorch MPS)...';
+      try {
+        const res = await apiJson('/api/demo/bootstrap', { method: 'POST' });
+        await refreshDatasetList(res.dataset_id);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      } finally {
+        el.btnDemoBootstrap.disabled = false;
+      }
+    });
+
+    el.familySelect.addEventListener('change', () => {
+      stopMorph();
+      state.currentFamilyId = el.familySelect.value;
+      renderFamilyOptions();
+      resetParamsToDefault();
+      state.morphA = null;
+      state.morphB = null;
+      updateMorphLabel();
+      renderSliders();
+      schedulePreview(true);
+      el.datasetIdInput.value = `${state.currentFamilyId}_ds`;
+    });
+
+    el.btnDeleteCustom.addEventListener('click', async () => {
+      if (!String(state.currentFamilyId || '').startsWith('custom_')) return;
+      try {
+        await apiJson(`/api/custom-contours/${encodeURIComponent(state.currentFamilyId)}`, { method: 'DELETE' });
+        const famData = await apiJson('/api/families');
+        state.families = famData.families || [];
+        state.currentFamilyId = state.families[0]?.id || 'rosa_polar';
+        renderFamilyOptions();
+        resetParamsToDefault();
+        renderSliders();
+        schedulePreview(true);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnToggleDrawPad.addEventListener('click', () => {
+      el.drawPadBox.classList.toggle('hidden');
+      renderDrawPad();
+    });
+
+    el.btnClearDrawPad.addEventListener('click', () => {
+      state.drawnPoints = [];
+      renderDrawPad();
+      syncInvertButtonState();
+    });
+
+    el.btnSaveDrawnContour.addEventListener('click', async () => {
+      if (state.drawnPoints.length < 6) {
+        el.datasetStatusText.textContent = 'Dibuja un contorno cerrado en el panel antes de guardarlo.';
+        return;
+      }
+      try {
+        const res = await apiJson('/api/upload-points', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ points: state.drawnPoints, label: 'Trazo Libre' }),
+        });
+        const famData = await apiJson('/api/families');
+        state.families = famData.families;
+        state.currentFamilyId = res.family_id;
+        renderFamilyOptions();
+        resetParamsToDefault();
+        renderSliders();
+        el.datasetIdInput.value = `${res.family_id}_ds`;
+        schedulePreview(true);
+        el.datasetStatusText.textContent = `Trazo convertido en familia FFT '${res.family_id}'.`;
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnInvertDrawn.addEventListener('click', async () => {
+      if (!state.modelReady || !state.activeDatasetId || state.drawnPoints.length < 6) return;
+      stopMorph();
+      el.invertEstimateNote.textContent = 'Estimando parámetros desde el dibujo...';
+      try {
+        const res = await apiJson('/api/invert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset_id: state.activeDatasetId, points: state.drawnPoints }),
+        });
+        await applyInversionResult(res, 'Parámetros estimados por IA');
+      } catch (err) {
+        el.invertEstimateNote.textContent = err.message;
+      }
+    });
+
+    el.btnResetParams.addEventListener('click', () => {
+      stopMorph();
+      resetParamsToDefault();
+      renderSliders();
+      schedulePreview(true);
+    });
+
+    el.btnRandomParams.addEventListener('click', () => {
+      stopMorph();
+      randomizeParams();
+      renderSliders();
+      schedulePreview(true);
+    });
+
+    el.imageUploadInput.addEventListener('change', async () => {
+      const file = el.imageUploadInput.files?.[0];
+      if (!file) return;
+      try {
+        await uploadContourFile(file);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      } finally {
+        el.imageUploadInput.value = '';
+      }
+    });
+
+    el.btnReprocessUpload.addEventListener('click', async () => {
+      if (!state.lastUploadedFile) return;
+      try {
+        await uploadContourFile(state.lastUploadedFile);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnInspectDataset.addEventListener('click', async () => {
+      if (!state.activeDatasetId) return;
+      try {
+        const info = await apiJson(`/api/datasets/${encodeURIComponent(state.activeDatasetId)}/inspect?limit=12`);
+        el.inspectorTensors.innerHTML = '';
+        for (const [k, meta] of Object.entries(info.tensors || {})) {
+          const b = document.createElement('span');
+          b.className = 'badge badge-cyan';
+          b.textContent = `${k}: [${meta.shape.join('×')}] ${meta.dtype}`;
+          el.inspectorTensors.appendChild(b);
+        }
+        const thead = el.inspectorTable.querySelector('thead');
+        const tbody = el.inspectorTable.querySelector('tbody');
+        thead.innerHTML = '';
+        tbody.innerHTML = '';
+        const htr = document.createElement('tr');
+        for (const col of info.csv_headers || []) {
+          const th = document.createElement('th');
+          th.textContent = col;
+          htr.appendChild(th);
+        }
+        thead.appendChild(htr);
+        for (const row of info.csv_rows || []) {
+          const tr = document.createElement('tr');
+          for (const col of info.csv_headers || []) {
+            const td = document.createElement('td');
+            td.textContent = String(row[col] ?? '');
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+        el.inspectorModal.classList.remove('hidden');
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnCloseInspector.addEventListener('click', () => {
+      el.inspectorModal.classList.add('hidden');
+    });
+    el.inspectorModal.addEventListener('click', (ev) => {
+      if (ev.target === el.inspectorModal) el.inspectorModal.classList.add('hidden');
+    });
+
+    el.btnResetLatent.addEventListener('click', () => {
+      state.latentVec = [0, 0];
+      renderLatentPad();
+      if (state.modelReady && !state.morphRunning) runInferencePreview();
+    });
+
+    el.btnAppendSample.addEventListener('click', async () => {
+      const dsId = (el.datasetIdInput.value || '').trim() || `${state.currentFamilyId}_manual`;
+      try {
+        const res = await apiJson('/api/datasets/append', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dataset_id: dsId,
+            family_id: state.currentFamilyId,
+            params: state.params,
+          }),
+        });
+        await refreshDatasetList(res.manifest.dataset_id);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnGenerateDataset.addEventListener('click', async () => {
+      stopMorph();
+      const dsId = (el.datasetIdInput.value || '').trim() || `${state.currentFamilyId}_batch`;
+      const count = Number(el.sampleCountInput.value || 240);
+      el.btnGenerateDataset.disabled = true;
+      el.datasetStatusText.textContent = `Generando ${count} imágenes y vectores de parámetros...`;
+      try {
+        const res = await apiJson('/api/datasets/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            family_id: state.currentFamilyId,
+            count,
+            dataset_id: dsId,
+            seed: Math.floor(Math.random() * 99999),
+          }),
+        });
+        await refreshDatasetList(res.manifest.dataset_id);
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      } finally {
+        el.btnGenerateDataset.disabled = false;
+      }
+    });
+
+    el.datasetSelector.addEventListener('change', () => {
+      selectDataset(el.datasetSelector.value);
+    });
+
+    el.btnDeleteDataset.addEventListener('click', async () => {
+      if (!state.activeDatasetId) return;
+      stopMorph();
+      try {
+        await apiJson(`/api/datasets/${encodeURIComponent(state.activeDatasetId)}`, { method: 'DELETE' });
+        await refreshDatasetList();
+      } catch (err) {
+        el.datasetStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnDownloadZip.addEventListener('click', () => {
+      if (!state.activeDatasetId) return;
+      window.location.href = `/api/datasets/${encodeURIComponent(state.activeDatasetId)}/zip`;
+    });
+
+    el.btnExportBundle.addEventListener('click', () => {
+      if (!state.activeDatasetId || !state.modelReady) return;
+      window.location.href = `/api/train/${encodeURIComponent(state.activeDatasetId)}/export`;
+    });
+
+    el.btnTrainModel.addEventListener('click', async () => {
+      if (!state.activeDatasetId) return;
+      stopMorph();
+      const epochs = Number(el.epochsInput.value || 80);
+      try {
+        await apiJson('/api/train', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset_id: state.activeDatasetId, epochs, batch_size: 32, lr: 0.003 }),
+        });
+        await checkTrainingState(state.activeDatasetId);
+      } catch (err) {
+        el.trainStatusBadge.className = 'badge badge-muted';
+        el.trainStatusBadge.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    el.btnRunBenchmark.addEventListener('click', async () => {
+      if (!state.activeDatasetId) return;
+      try {
+        await apiJson('/api/benchmark', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataset_id: state.activeDatasetId, epochs: 45, seed: 42 }),
+        });
+        await checkBenchmarkState(state.activeDatasetId);
+      } catch (err) {
+        el.benchStatusText.textContent = err.message;
+      }
+    });
+
+    el.btnSetA.addEventListener('click', () => {
+      state.morphA = { ...state.params };
+      updateMorphLabel();
+    });
+
+    el.btnSetB.addEventListener('click', () => {
+      state.morphB = { ...state.params };
+      updateMorphLabel();
+    });
+
+    el.btnMorphToggle.addEventListener('click', () => {
+      if (!state.modelReady || !state.activeDatasetId) return;
+      if (state.morphRunning) {
+        stopMorph();
+        return;
+      }
+      ensureMorphEndpoints();
+      state.morphRunning = true;
+      state.morphStep = 0;
+      el.btnMorphToggle.textContent = '⏸ Pausar Morph';
+      stepMorphLoop();
+    });
+
+    let morphScrubBusy = false;
+    el.morphSlider.addEventListener('input', async () => {
+      if (!state.modelReady || !state.activeDatasetId) return;
+      stopMorph();
+      const t = Number(el.morphSlider.value || 0);
+      if (morphScrubBusy) return;
+      morphScrubBusy = true;
+      try {
+        await applyMorphAt(t);
+      } finally {
+        morphScrubBusy = false;
+      }
+    });
+
+    el.invertImageInput.addEventListener('change', async () => {
+      const file = el.invertImageInput.files?.[0];
+      if (!file || !state.modelReady || !state.activeDatasetId) return;
+      stopMorph();
+      const fd = new FormData();
+      fd.append('dataset_id', state.activeDatasetId);
+      fd.append('file', file);
+      fd.append('mode', el.chkUploadAdaptive.checked ? 'adaptive' : 'auto');
+      fd.append('invert', el.chkUploadInvert.checked ? 'true' : 'false');
+      el.invertEstimateNote.textContent = `Estimando parámetros desde '${file.name}'...`;
+      try {
+        const res = await apiJson('/api/invert-image', { method: 'POST', body: fd });
+        await applyInversionResult(res, `Desde PNG (${file.name})`);
+      } catch (err) {
+        el.invertEstimateNote.textContent = err.message;
+      } finally {
+        el.invertImageInput.value = '';
+      }
+    });
+
+    el.btnSavePosterPng.addEventListener('click', () => {
+      if (!state.modelReady) return;
+      const out = document.createElement('canvas');
+      out.width = 1200;
+      out.height = 640;
+      const ctx = out.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 1200, 640);
+      grad.addColorStop(0, '#040711');
+      grad.addColorStop(1, '#0c152e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1200, 640);
+
+      ctx.fillStyle = '#22d3ee';
+      ctx.font = 'bold 14px JetBrains Mono, monospace';
+      ctx.fillText('FOURIER AI LAB · SÍNTESIS NEURO-ESPECTRAL PYTORCH VS FOURIER EXACTO', 36, 40);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 26px Plus Jakarta Sans, sans-serif';
+      ctx.fillText(`Dataset: ${state.activeDatasetId}  (${state.currentFamilyId})`, 36, 74);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '14px JetBrains Mono, monospace';
+      ctx.fillText(el.liveFormulaText.textContent.slice(0, 110), 36, 102);
+
+      const panels = [
+        { title: 'IA Generativa (PyTorch)', color: '#a78bfa', canvas: el.aiPointsCanvas, img: el.aiImageOut, x: 36 },
+        { title: 'Fórmula Exacta (Fourier)', color: '#22d3ee', canvas: el.gtPointsCanvas, img: el.gtImageOut, x: 422 },
+        { title: 'Superposición & Métrica', color: '#34d399', canvas: el.overlayCanvas, img: null, x: 808 },
+      ];
+      for (const p of panels) {
+        ctx.fillStyle = 'rgba(11, 18, 34, 0.9)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(p.x, 124, 356, 300);
+        ctx.strokeRect(p.x, 124, 356, 300);
+        ctx.fillStyle = p.color;
+        ctx.font = 'bold 14px JetBrains Mono, monospace';
+        ctx.fillText(p.title, p.x + 16, 152);
+        ctx.drawImage(p.canvas, p.x + 16, 172, 210, 210);
+        if (p.img) {
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(p.img, p.x + 240, 206, 96, 96);
+          ctx.imageSmoothingEnabled = true;
+        } else {
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '12px Plus Jakarta Sans, sans-serif';
+          ctx.fillText('Error contorno:', p.x + 240, 218);
+          ctx.fillStyle = '#34d399';
+          ctx.font = 'bold 26px JetBrains Mono, monospace';
+          ctx.fillText(el.inferErrStat.textContent, p.x + 240, 248);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '12px Plus Jakarta Sans, sans-serif';
+          ctx.fillText('Similitud IoU:', p.x + 240, 294);
+          ctx.fillStyle = '#34d399';
+          ctx.font = 'bold 26px JetBrains Mono, monospace';
+          ctx.fillText(el.inferIouStat.textContent, p.x + 240, 324);
+        }
+      }
+
+      ctx.fillStyle = '#22d3ee';
+      ctx.font = 'bold 13px JetBrains Mono, monospace';
+      ctx.fillText('ESPECTRO ARMÓNICO |cₖ| (k=1..16): FOURIER EXACTO (CIAN) VS IA PYTORCH (VIOLETA)', 36, 456);
+      ctx.drawImage(el.spectrumChart, 36, 470, 1128, 134);
+
+      const link = document.createElement('a');
+      link.download = `lamina_${state.activeDatasetId || 'fourier_ai'}.png`;
+      link.href = out.toDataURL('image/png');
+      link.click();
+    });
+
+    el.btnUnseenRandom.addEventListener('click', () => {
+      stopMorph();
+      el.invertEstimateNote.textContent = '';
+      randomizeParams();
+      renderSliders();
+      schedulePreview(true);
+    });
+
+    el.latentNoiseInput.addEventListener('input', () => {
+      el.latentNoiseVal.textContent = Number(el.latentNoiseInput.value).toFixed(2);
+      if (state.modelReady && !state.morphRunning) runInferencePreview();
+    });
+  }
+
+  async function init() {
+    const famData = await apiJson('/api/families');
+    state.families = famData.families || [];
+    state.currentFamilyId = state.families[0]?.id || 'rosa_polar';
+    renderFamilyOptions();
+    resetParamsToDefault();
+    renderSliders();
+    initDrawPad();
+    initLatentPad();
+    el.datasetIdInput.value = `${state.currentFamilyId}_ds`;
+    bindEvents();
+    drawLossChart([]);
+    drawBenchmarkChart([]);
+    drawSpectrumChart(null, null);
+    await refreshPreview();
+    await refreshDatasetList();
+    requestAnimationFrame(drawLiveStage);
+  }
+
+  init().catch((err) => {
+    el.datasetStatusText.textContent = `Error inicializando laboratorio: ${err.message}`;
+  });
+})();
