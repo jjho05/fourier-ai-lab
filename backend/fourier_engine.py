@@ -347,6 +347,12 @@ def normalize_polyline_points(raw_points: list[list[float]] | np.ndarray) -> np.
         raise ValueError("Dibuja un trazo continuo con al menos 6 puntos.")
     if not np.all(np.isfinite(arr)):
         raise ValueError("El trazo contiene coordenadas inválidas.")
+    span_x = float(np.ptp(arr[:, 0]))
+    span_y = float(np.ptp(arr[:, 1]))
+    diffs = np.diff(arr, axis=0)
+    arc_len = float(np.hypot(diffs[:, 0], diffs[:, 1]).sum())
+    if max(span_x, span_y) < 1e-3 or arc_len < 1e-3:
+        raise ValueError("El trazo no tiene suficiente recorrido; dibuja una figura cerrada más amplia.")
     return _resample_closed_polyline(arr, NUM_POINTS)
 
 
@@ -401,6 +407,19 @@ def delete_custom_contour(family_id: str) -> bool:
         path.unlink()
         return True
     return False
+
+
+def ensure_custom_contour_registered(family_id: str, name: str, points: list[list[float]]) -> None:
+    """Restaura en memoria un contorno personalizado embebido en un dataset existente."""
+    if not _CUSTOM_ID_RE.match(family_id) or family_id in CUSTOM_CONTOURS:
+        return
+    arr = np.asarray(points, dtype=np.float64)
+    if arr.shape != (NUM_POINTS, 2):
+        return
+    CUSTOM_CONTOURS[family_id] = {
+        "name": name or f"Contorno {family_id}",
+        "z_base": arr[:, 0] + 1j * arr[:, 1],
+    }
 
 
 def _spectral_transform_contour(z_base: np.ndarray, params: dict[str, float]) -> tuple[np.ndarray, np.ndarray, float]:

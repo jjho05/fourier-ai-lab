@@ -57,6 +57,8 @@
     liveCanvas: document.getElementById('liveCanvas'),
     livePngPreview: document.getElementById('livePngPreview'),
     liveFormulaText: document.getElementById('liveFormulaText'),
+    familyEquationText: document.getElementById('familyEquationText'),
+    harmonicsTableBody: document.getElementById('harmonicsTableBody'),
     energyBadge: document.getElementById('energyBadge'),
     toggleEpicycles: document.getElementById('toggleEpicycles'),
     galleryGrid: document.getElementById('galleryGrid'),
@@ -115,12 +117,23 @@
 
   function renderFamilyOptions() {
     el.familySelect.innerHTML = '';
+    const groups = new Map();
     for (const fam of state.families) {
-      const opt = document.createElement('option');
-      opt.value = fam.id;
-      opt.textContent = `[${fam.category}] ${fam.name}`;
-      if (fam.id === state.currentFamilyId) opt.selected = true;
-      el.familySelect.appendChild(opt);
+      const cat = fam.category || 'Otros';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(fam);
+    }
+    for (const [cat, fams] of groups.entries()) {
+      const group = document.createElement('optgroup');
+      group.label = cat;
+      for (const fam of fams) {
+        const opt = document.createElement('option');
+        opt.value = fam.id;
+        opt.textContent = fam.name;
+        if (fam.id === state.currentFamilyId) opt.selected = true;
+        group.appendChild(opt);
+      }
+      el.familySelect.appendChild(group);
     }
     el.btnDeleteCustom.disabled = !String(state.currentFamilyId || '').startsWith('custom_');
   }
@@ -163,6 +176,9 @@
     const schema = currentSchema();
     if (!schema) return;
     el.familyDesc.textContent = schema.description;
+    if (el.familyEquationText) {
+      el.familyEquationText.textContent = schema.equation_template || schema.description || '—';
+    }
     el.paramsContainer.innerHTML = '';
 
     for (const p of schema.params) {
@@ -198,6 +214,41 @@
     }
   }
 
+  function renderHarmonicsTable(epicycles) {
+    if (!el.harmonicsTableBody) return;
+    el.harmonicsTableBody.innerHTML = '';
+    const items = Array.isArray(epicycles) ? epicycles : [];
+    if (items.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.textContent = 'Sin armónicos activos';
+      tr.appendChild(td);
+      el.harmonicsTableBody.appendChild(tr);
+      return;
+    }
+    const totalPow = items.reduce((acc, item) => acc + Number(item.amp || 0) ** 2, 0) || 1e-9;
+    for (const item of items.slice(0, 4)) {
+      const tr = document.createElement('tr');
+      const kNum = Number(item.k || 0);
+      const amp = Number(item.amp || 0);
+      const phase = Number(item.phase || 0);
+      const weightPct = ((amp * amp) / totalPow) * 100;
+
+      const tdK = document.createElement('td');
+      tdK.textContent = kNum > 0 ? `+${kNum}` : String(kNum);
+      const tdAmp = document.createElement('td');
+      tdAmp.textContent = amp.toFixed(4);
+      const tdPct = document.createElement('td');
+      tdPct.textContent = `${weightPct.toFixed(1)}%`;
+      const tdPhase = document.createElement('td');
+      tdPhase.textContent = `${phase >= 0 ? '+' : '−'}${Math.abs(phase).toFixed(2)} rad`;
+
+      tr.append(tdK, tdAmp, tdPct, tdPhase);
+      el.harmonicsTableBody.appendChild(tr);
+    }
+  }
+
   async function refreshPreview() {
     try {
       const data = await apiJson('/api/preview', {
@@ -209,6 +260,7 @@
       el.livePngPreview.src = data.image_b64;
       el.liveFormulaText.textContent = data.formula_str;
       el.energyBadge.textContent = `Energía: ${data.energy_pct}%`;
+      renderHarmonicsTable(data.epicycles);
       if (!state.modelReady && Array.isArray(data.spectrum)) {
         drawSpectrumChart(data.spectrum, null);
       }
@@ -419,7 +471,7 @@
     for (const ds of items) {
       const opt = document.createElement('option');
       opt.value = ds.dataset_id;
-      opt.textContent = `${ds.dataset_id} (${ds.count} imgs · ${ds.family_id})`;
+      opt.textContent = `${ds.dataset_id} (${ds.count} imgs)`;
       el.datasetSelector.appendChild(opt);
     }
 
@@ -465,8 +517,11 @@
       img.alt = s.sample_id;
 
       const entries = Object.entries(s.params || {}).slice(0, 2);
+      const paramSymbols = new Map((manifest.param_schema || currentSchema()?.params || []).map((p) => [p.key, p.symbol || p.key.slice(0, 3)]));
       const cap = document.createElement('span');
-      cap.textContent = entries.map(([k, v]) => `${k.slice(0, 4)}=${Number(v).toFixed(Number.isInteger(v) ? 0 : 1)}`).join(' ');
+      cap.textContent = entries
+        .map(([k, v]) => `${paramSymbols.get(k) || k.slice(0, 3)}=${Number(v).toFixed(Number.isInteger(v) ? 0 : 1)}`)
+        .join(' ');
 
       card.title = `${s.sample_id} · ${s.formula_str}`;
       card.addEventListener('click', () => {
@@ -483,7 +538,7 @@
     await Promise.all([checkTrainingState(datasetId), checkBenchmarkState(datasetId)]);
   }
 
-  function drawLossChart(history) {
+  function drawLossChart(history, metrics = null) {
     const canvas = el.lossChart;
     const ctx = canvas.getContext('2d');
     const w = canvas.width;
@@ -492,8 +547,16 @@
 
     if (!history || history.length < 2) {
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '12px JetBrains Mono, monospace';
-      ctx.fillText('Curva de entrenamiento PyTorch (Train vs Validación)', 18, h / 2 + 4);
+      ctx.font = '11px JetBrains Mono, monospace';
+      if (metrics && metrics.val_point_error_px !== undefined) {
+        ctx.fillText(
+          `Checkpoint listo · Val ${metrics.val_point_error_px}px · IoU ${metrics.val_image_iou_pct}% (reentrena para historial)`,
+          14,
+          h / 2 + 4
+        );
+      } else {
+        ctx.fillText('Curva de entrenamiento PyTorch (Train vs Validación)', 18, h / 2 + 4);
+      }
       return;
     }
 
@@ -539,8 +602,16 @@
     }
 
     const padX = 88;
-    const padY = 18;
+    const padTop = 20;
+    const padBottom = 18;
+    const plotH = Math.max(20, h - padTop - padBottom);
     const maxErr = Math.max(25, ...points.map((p) => p.val_point_error_px));
+
+    ctx.font = '10px JetBrains Mono, monospace';
+    ctx.fillStyle = '#2dd4bf';
+    ctx.fillText('● IoU %', 10, 12);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText('● Error px', 74, 12);
 
     // Línea de IoU (%) en teal
     ctx.strokeStyle = '#2dd4bf';
@@ -548,7 +619,7 @@
     ctx.beginPath();
     points.forEach((p, idx) => {
       const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
-      const y = h - padY - (p.val_image_iou_pct / 100) * (h - padY * 2);
+      const y = h - padBottom - (p.val_image_iou_pct / 100) * plotH;
       if (idx === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
@@ -560,7 +631,7 @@
     ctx.beginPath();
     points.forEach((p, idx) => {
       const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
-      const y = h - padY - (p.val_point_error_px / maxErr) * (h - padY * 2);
+      const y = h - padBottom - (p.val_point_error_px / maxErr) * plotH;
       if (idx === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
@@ -569,8 +640,8 @@
     ctx.font = '10px JetBrains Mono, monospace';
     points.forEach((p, idx) => {
       const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
-      const yErr = h - padY - (p.val_point_error_px / maxErr) * (h - padY * 2);
-      const yIou = h - padY - (p.val_image_iou_pct / 100) * (h - padY * 2);
+      const yErr = h - padBottom - (p.val_point_error_px / maxErr) * plotH;
+      const yIou = h - padBottom - (p.val_image_iou_pct / 100) * plotH;
       ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
       ctx.arc(x, yErr, 3.2, 0, Math.PI * 2);
@@ -658,7 +729,7 @@
 
     const st = await apiJson(`/api/train/${encodeURIComponent(datasetId)}`);
     if (datasetId !== state.activeDatasetId) return;
-    drawLossChart(st.history);
+    drawLossChart(st.history, st.metrics);
 
     if (st.status === 'running') {
       el.trainStatusBadge.className = 'metric-tag badge-cyan';

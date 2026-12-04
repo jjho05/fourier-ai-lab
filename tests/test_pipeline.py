@@ -23,8 +23,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from backend.ai_trainer import (  # noqa: E402
     MODELS_DIR,
+    _BENCH_JOBS,
+    _JOBS,
+    _LOADED_MODELS,
     clear_dataset_model_state,
     export_inference_bundle_zip_bytes,
+    get_benchmark_status,
+    get_training_status,
     predict_from_params,
     predict_params_from_points,
     start_scaling_benchmark,
@@ -49,6 +54,7 @@ from backend.fourier_engine import (  # noqa: E402
     delete_custom_contour,
     evaluate_sample,
     list_families,
+    normalize_polyline_points,
     register_contour_from_image_bytes,
 )
 from backend.server import app  # noqa: E402
@@ -219,6 +225,18 @@ class FourierAILabPipelineTests(unittest.TestCase):
         sizes = [p["train_samples"] for p in bench["points"]]
         self.assertEqual(sizes, sorted(sizes))
 
+        # Verificar persistencia en disco tras limpiar cachés en memoria (_JOBS / _BENCH_JOBS)
+        _JOBS.pop(ds_id, None)
+        _BENCH_JOBS.pop(ds_id, None)
+        _LOADED_MODELS.pop(ds_id, None)
+        persisted_train = get_training_status(ds_id)
+        self.assertEqual(persisted_train["status"], "completed")
+        self.assertGreaterEqual(len(persisted_train["history"]), 1)
+        persisted_bench = get_benchmark_status(ds_id)
+        self.assertEqual(persisted_bench["status"], "completed")
+        self.assertEqual(len(persisted_bench["points"]), 3)
+        self.assertTrue((MODELS_DIR / f"{ds_id}.bench.json").exists())
+
         # Exportar script PyTorch autocontenido y ejecutarlo fuera de la app
         bundle_bytes = export_inference_bundle_zip_bytes(ds_id)
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -303,14 +321,35 @@ class FourierAILabPipelineTests(unittest.TestCase):
         up_cid = up_resp.json()["family_id"]
         self.assertTrue(up_cid.startswith("custom_"))
 
-        # Dibujo libre vía /api/upload-points y borrado de contorno personalizado
+        # Trazo degenerado de longitud cero debe rechazarse con ValueError / HTTP 400
+        with self.assertRaises(ValueError):
+            normalize_polyline_points([[10.0, 20.0]] * 8)
+        bad_pts_resp = client.post("/api/upload-points", json={"points": [[0.0, 0.0]] * 6, "label": "Degenerado"})
+        self.assertEqual(bad_pts_resp.status_code, 400)
+
+        # Un dataset creado con un contorno custom_* conserva su contorno embebido tras borrarlo del catálogo
         theta = np.linspace(0, 2 * np.pi, 36, endpoint=False)
         pts_circle = np.stack([120 + 60 * np.cos(theta), 120 + 45 * np.sin(theta)], axis=-1).tolist()
         pts_resp = client.post("/api/upload-points", json={"points": pts_circle, "label": "ElipsePad"})
         self.assertEqual(pts_resp.status_code, 200)
         pts_cid = pts_resp.json()["family_id"]
+
+        ds_custom = "_test_api_custom_persist"
+        self.addCleanup(_cleanup_dataset, ds_custom)
+        self.addCleanup(lambda: delete_custom_contour(pts_cid))
+        gen_c = client.post(
+            "/api/datasets/generate",
+            json={"family_id": pts_cid, "count": 16, "dataset_id": ds_custom, "seed": 5},
+        )
+        self.assertEqual(gen_c.status_code, 200)
+
         del_cid = client.delete(f"/api/custom-contours/{pts_cid}")
         self.assertEqual(del_cid.status_code, 200)
+
+        det_custom = client.get(f"/api/datasets/{ds_custom}?limit=6")
+        self.assertEqual(det_custom.status_code, 200)
+        self.assertEqual(det_custom.json()["manifest"]["family_id"], pts_cid)
+        self.assertIn(pts_cid, CUSTOM_CONTOURS)
 
         det = client.get(f"/api/datasets/{ds_id}?limit=10&offset=0")
         self.assertEqual(det.status_code, 200)
@@ -337,6 +376,7 @@ class FourierAILabPipelineTests(unittest.TestCase):
         del_ds = client.delete(f"/api/datasets/{ds_id}")
         self.assertEqual(del_ds.status_code, 200)
         self.assertFalse((DATASETS_DIR / ds_id).exists())
+        self.assertFalse((MODELS_DIR / f"{ds_id}.bench.json").exists())
 
 
 if __name__ == "__main__":

@@ -77,6 +77,7 @@ def clear_dataset_model_state(dataset_id: str) -> None:
         _BENCH_JOBS.pop(dataset_id, None)
         _LOADED_MODELS.pop(dataset_id, None)
     (MODELS_DIR / f"{dataset_id}.pt").unlink(missing_ok=True)
+    (MODELS_DIR / f"{dataset_id}.bench.json").unlink(missing_ok=True)
 
 
 def _image_reconstruction_loss(logits: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -262,7 +263,7 @@ def _train_worker(dataset_id: str, epochs: int, batch_size: int, lr: float, seed
                 st.history.append(row)
                 st.elapsed_sec = round(time.perf_counter() - t0, 2)
 
-        model, _, final_metrics = _train_single_split(
+        model, train_history, final_metrics = _train_single_split(
             X_tr=X_tr,
             P_tr=P_tr,
             I_tr=I_tr,
@@ -293,6 +294,7 @@ def _train_worker(dataset_id: str, epochs: int, batch_size: int, lr: float, seed
             "param_defaults": np.asarray([default_map.get(k, 0.0) for k in bundle["param_keys"]], dtype=np.float32),
             "family_id": family_id_str,
             "metrics": final_metrics,
+            "history": train_history[-120:],
         }
         torch.save(payload, str(ckpt_path))
         model_cpu = ConditionalFourierGenerator(param_dim=param_dim, max_harmonic=MAX_HARMONIC)
@@ -372,7 +374,7 @@ def get_training_status(dataset_id: str) -> dict[str, Any]:
             "status": "completed",
             "epochs": meta["metrics"].get("epochs", 0),
             "current_epoch": meta["metrics"].get("epochs", 0),
-            "history": [],
+            "history": list(meta.get("history", [])),
             "metrics": meta["metrics"],
             "elapsed_sec": meta["metrics"].get("elapsed_sec", 0.0),
             "error": None,
@@ -460,10 +462,25 @@ def _benchmark_worker(dataset_id: str, epochs: int, seed: int) -> None:
                 bst.points = list(points_out)
                 bst.elapsed_sec = round(time.perf_counter() - t0, 2)
 
+        total_elapsed = round(time.perf_counter() - t0, 2)
+        MODELS_DIR.mkdir(parents=True, exist_ok=True)
+        bench_payload = {
+            "dataset_id": dataset_id,
+            "status": "completed",
+            "current_step": len(sizes),
+            "total_steps": len(sizes),
+            "points": list(points_out),
+            "elapsed_sec": total_elapsed,
+            "error": None,
+        }
+        (MODELS_DIR / f"{dataset_id}.bench.json").write_text(
+            json.dumps(bench_payload, ensure_ascii=False),
+            encoding="utf-8",
+        )
         with _LOCK:
             bst = _BENCH_JOBS[dataset_id]
             bst.status = "completed"
-            bst.elapsed_sec = round(time.perf_counter() - t0, 2)
+            bst.elapsed_sec = total_elapsed
     except Exception as exc:
         with _LOCK:
             bst = _BENCH_JOBS[dataset_id]
@@ -503,25 +520,32 @@ def get_benchmark_status(dataset_id: str) -> dict[str, Any]:
     dataset_id = validate_dataset_id(dataset_id)
     with _LOCK:
         bst = _BENCH_JOBS.get(dataset_id)
-        if bst is None:
+        if bst is not None:
             return {
-                "dataset_id": dataset_id,
-                "status": "idle",
-                "current_step": 0,
-                "total_steps": 3,
-                "points": [],
-                "elapsed_sec": 0.0,
-                "error": None,
+                "dataset_id": bst.dataset_id,
+                "status": bst.status,
+                "current_step": bst.current_step,
+                "total_steps": bst.total_steps,
+                "points": list(bst.points),
+                "elapsed_sec": bst.elapsed_sec,
+                "error": bst.error,
             }
-        return {
-            "dataset_id": bst.dataset_id,
-            "status": bst.status,
-            "current_step": bst.current_step,
-            "total_steps": bst.total_steps,
-            "points": list(bst.points),
-            "elapsed_sec": bst.elapsed_sec,
-            "error": bst.error,
-        }
+
+    bpath = MODELS_DIR / f"{dataset_id}.bench.json"
+    if bpath.exists():
+        try:
+            return json.loads(bpath.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "dataset_id": dataset_id,
+        "status": "idle",
+        "current_step": 0,
+        "total_steps": 3,
+        "points": [],
+        "elapsed_sec": 0.0,
+        "error": None,
+    }
 
 
 def _ensure_loaded_model(dataset_id: str) -> dict[str, Any]:

@@ -18,9 +18,11 @@ import numpy as np
 from PIL import Image
 
 from .fourier_engine import (
+    CUSTOM_CONTOURS,
     IMG_SIZE,
     NUM_POINTS,
     clamp_params,
+    ensure_custom_contour_registered,
     evaluate_sample,
     get_family_schema,
 )
@@ -165,6 +167,9 @@ def _write_dataset_artifacts(
         "param_specs": schema["params"],
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
+    if schema["id"] in CUSTOM_CONTOURS:
+        zb = CUSTOM_CONTOURS[schema["id"]]["z_base"]
+        manifest["custom_contour_points"] = np.round(np.stack([zb.real, zb.imag], axis=-1), 6).tolist()
     (ds_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return manifest
 
@@ -323,6 +328,12 @@ def get_dataset_details(dataset_id: str, limit: int = 36, offset: int = 0) -> di
     if not mpath.exists():
         raise FileNotFoundError(f"Dataset no encontrado: {dataset_id}")
     manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    if manifest.get("family_id") and manifest.get("custom_contour_points"):
+        ensure_custom_contour_registered(
+            str(manifest["family_id"]),
+            str(manifest.get("family_name") or manifest["family_id"]),
+            manifest["custom_contour_points"],
+        )
     records: list[dict[str, Any]] = []
     jpath = ds_dir / "dataset.jsonl"
     if jpath.exists():
@@ -354,6 +365,12 @@ def inspect_dataset_artifacts(dataset_id: str, limit: int = 12) -> dict[str, Any
         raise FileNotFoundError(f"Artefactos incompletos o dataset no encontrado: {dataset_id}")
 
     manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    if manifest.get("family_id") and manifest.get("custom_contour_points"):
+        ensure_custom_contour_registered(
+            str(manifest["family_id"]),
+            str(manifest.get("family_name") or manifest["family_id"]),
+            manifest["custom_contour_points"],
+        )
     with csv_path.open("r", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         headers = list(reader.fieldnames or [])

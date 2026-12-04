@@ -178,11 +178,11 @@ body {
 .rail {
   position: sticky;
   top: 64px;
-  max-height: calc(100vh - 78px);
+  max-height: calc(100vh - 76px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 11px;
 }
 
 @media (max-width: 1080px) {
@@ -279,6 +279,12 @@ body {
   font-family: var(--font-ui);
   font-size: 12px;
   transition: border-color 0.12s ease;
+}
+
+.control-select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .control-select:focus,
@@ -703,21 +709,119 @@ input[type='range']:disabled {
   word-break: break-word;
 }
 
+.formula-analytical code {
+  color: var(--text-primary);
+  font-size: 11px;
+}
+
+.harmonics-box {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.harmonics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.harmonics-table th {
+  text-align: left;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  padding: 0 4px 5px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.harmonics-table td {
+  padding: 5px 4px;
+  color: var(--text-secondary);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.harmonics-table tr:last-child td {
+  border-bottom: none;
+  padding-bottom: 1px;
+}
+
+.harmonics-table td:first-child {
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.dataset-builder-card {
+  padding: 9px 10px;
+  border-radius: 7px;
+  background-color: var(--bg-well);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dataset-builder-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dataset-builder-row .field-grow {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dataset-builder-row .field-fixed {
+  width: 90px;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dataset-builder-row .field-action {
+  flex: 0 0 auto;
+}
+
+.dataset-builder-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dataset-builder-foot .status-note {
+  flex: 1 1 180px;
+}
+
 /* Dataset Gallery & Training */
 .compact-group {
-  max-width: 245px;
+  max-width: 264px;
 }
 
 .compact-select {
-  max-width: 206px;
+  max-width: 224px;
 }
 
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
-  gap: 6px;
-  min-height: 116px;
-  max-height: 158px;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 7px;
+  min-height: 112px;
+  max-height: 192px;
   overflow-y: auto;
   padding: 7px;
   border-radius: 7px;
