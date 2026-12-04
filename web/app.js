@@ -232,7 +232,7 @@
 
     ctx.clearRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+    ctx.strokeStyle = 'rgba(139, 149, 167, 0.12)';
     ctx.lineWidth = 1;
     for (const rFrac of [0.25, 0.5, 0.75]) {
       ctx.beginPath();
@@ -258,10 +258,10 @@
         else ctx.lineTo(px, py);
       });
       ctx.closePath();
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.10)';
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.08)';
       ctx.fill();
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#2dd4bf';
+      ctx.lineWidth = 2.4;
       ctx.stroke();
       ctx.restore();
 
@@ -276,14 +276,14 @@
           const nextX = curX + rad * Math.cos(ang);
           const nextY = curY + rad * Math.sin(ang);
 
-          ctx.strokeStyle = i % 2 === 0 ? 'rgba(167, 139, 250, 0.34)' : 'rgba(34, 211, 238, 0.28)';
+          ctx.strokeStyle = i % 2 === 0 ? 'rgba(139, 149, 167, 0.24)' : 'rgba(45, 212, 191, 0.22)';
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.arc(curX, curY, Math.max(0.5, rad), 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
-          ctx.lineWidth = i < 3 ? 1.8 : 1;
+          ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
+          ctx.lineWidth = i < 3 ? 1.6 : 0.9;
           ctx.beginPath();
           ctx.moveTo(curX, curY);
           ctx.lineTo(nextX, nextY);
@@ -292,9 +292,9 @@
           curX = nextX;
           curY = nextY;
         }
-        ctx.fillStyle = '#fbbf24';
+        ctx.fillStyle = '#f59e0b';
         ctx.beginPath();
-        ctx.arc(curX, curY, 4.5, 0, Math.PI * 2);
+        ctx.arc(curX, curY, 4, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -328,8 +328,8 @@
       return;
     }
 
-    ctx.strokeStyle = '#22d3ee';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#2dd4bf';
+    ctx.lineWidth = 2.5;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -409,7 +409,7 @@
       el.btnMorphToggle.disabled = true;
       el.pillDataset.classList.remove('done');
       el.galleryGrid.innerHTML =
-        '<div class="empty-state">Ajusta parámetros y guarda variaciones o genera un lote para poblar el dataset.</div>';
+        '<div class="empty-well">Genera un lote paramétrico o guarda variaciones para poblar las muestras.</div>';
       el.datasetStatusText.textContent = 'Listo para generar muestras etiquetadas.';
       await checkTrainingState('');
       drawBenchmarkChart([]);
@@ -514,13 +514,13 @@
       ctx.stroke();
     };
 
-    plotSeries('train_loss', '#22d3ee');
-    plotSeries('val_loss', '#a78bfa');
+    plotSeries('train_loss', '#2dd4bf');
+    plotSeries('val_loss', '#f59e0b');
 
     ctx.font = '11px JetBrains Mono, monospace';
-    ctx.fillStyle = '#22d3ee';
+    ctx.fillStyle = '#2dd4bf';
     ctx.fillText(`Train: ${history[history.length - 1].train_loss.toFixed(3)}`, pad, 14);
-    ctx.fillStyle = '#a78bfa';
+    ctx.fillStyle = '#f59e0b';
     ctx.fillText(`Val: ${history[history.length - 1].val_loss.toFixed(3)}`, pad + 115, 14);
   }
 
@@ -542,8 +542,8 @@
     const padY = 18;
     const maxErr = Math.max(25, ...points.map((p) => p.val_point_error_px));
 
-    // Línea de IoU (%) en esmeralda
-    ctx.strokeStyle = '#34d399';
+    // Línea de IoU (%) en teal
+    ctx.strokeStyle = '#2dd4bf';
     ctx.lineWidth = 2;
     ctx.beginPath();
     points.forEach((p, idx) => {
@@ -555,7 +555,7 @@
     ctx.stroke();
 
     // Línea de Error (px) en ámbar
-    ctx.strokeStyle = '#fbbf24';
+    ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 2;
     ctx.beginPath();
     points.forEach((p, idx) => {
@@ -571,16 +571,16 @@
       const x = points.length === 1 ? w / 2 : padX + (idx / (points.length - 1)) * (w - padX * 2);
       const yErr = h - padY - (p.val_point_error_px / maxErr) * (h - padY * 2);
       const yIou = h - padY - (p.val_image_iou_pct / 100) * (h - padY * 2);
-      ctx.fillStyle = '#fbbf24';
+      ctx.fillStyle = '#f59e0b';
       ctx.beginPath();
-      ctx.arc(x, yErr, 3.5, 0, Math.PI * 2);
+      ctx.arc(x, yErr, 3.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#34d399';
+      ctx.fillStyle = '#2dd4bf';
       ctx.beginPath();
-      ctx.arc(x, yIou, 3.5, 0, Math.PI * 2);
+      ctx.arc(x, yIou, 3.2, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = '#e2e8f0';
+      ctx.fillStyle = '#cbd5e1';
       ctx.textAlign = 'center';
       ctx.fillText(`N=${p.train_samples}: ${p.val_point_error_px}px / ${Math.round(p.val_image_iou_pct)}%`, x, h - 4);
     });
@@ -618,16 +618,16 @@
     for (let i = 0; i < n; i++) {
       const gx = padL + i * groupW + groupW * 0.14;
       const gtH = (gtSpectrum[i].amp / maxAmp) * (h - padT - padB);
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.86)';
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.88)';
       ctx.fillRect(gx, h - padB - gtH, barW, Math.max(1, gtH));
 
       if (aiSpectrum && aiSpectrum[i]) {
         const aiH = (aiSpectrum[i].amp / maxAmp) * (h - padT - padB);
-        ctx.fillStyle = 'rgba(167, 139, 250, 0.88)';
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.9)';
         ctx.fillRect(gx + barW + 2, h - padB - aiH, barW, Math.max(1, aiH));
       }
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#8b95a7';
       ctx.textAlign = 'center';
       ctx.fillText(`k${gtSpectrum[i].k}`, gx + barW, h - 4);
     }
@@ -635,12 +635,16 @@
   }
 
   async function checkTrainingState(datasetId) {
+    if (state.trainPollTimer) {
+      clearTimeout(state.trainPollTimer);
+      state.trainPollTimer = null;
+    }
     if (!datasetId) {
       drawLossChart([]);
-      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = 'Sin modelo entrenado';
       el.trainErrorBadge.textContent = 'Error val: — px';
-      el.trainIouBadge.textContent = 'IoU imagen: — %';
+      el.trainIouBadge.textContent = 'IoU val: — %';
       el.aiImageOut.src = BLANK_PIXEL;
       el.gtImageOut.src = BLANK_PIXEL;
       drawContourCanvas(el.aiPointsCanvas, []);
@@ -653,10 +657,11 @@
     }
 
     const st = await apiJson(`/api/train/${encodeURIComponent(datasetId)}`);
+    if (datasetId !== state.activeDatasetId) return;
     drawLossChart(st.history);
 
     if (st.status === 'running') {
-      el.trainStatusBadge.className = 'badge badge-cyan';
+      el.trainStatusBadge.className = 'metric-tag badge-cyan';
       el.trainStatusBadge.textContent = `Entrenando ${st.current_epoch}/${st.epochs} (${st.elapsed_sec}s)`;
       el.btnTrainModel.disabled = true;
       state.modelReady = false;
@@ -666,16 +671,10 @@
       el.btnMorphToggle.disabled = true;
       el.morphSlider.disabled = true;
       syncInvertButtonState();
-      if (!state.trainPollTimer) {
-        state.trainPollTimer = setInterval(() => checkTrainingState(datasetId), 350);
-      }
+      state.trainPollTimer = setTimeout(() => checkTrainingState(datasetId), 380);
       return;
     }
 
-    if (state.trainPollTimer) {
-      clearInterval(state.trainPollTimer);
-      state.trainPollTimer = null;
-    }
     el.btnTrainModel.disabled = !state.activeDatasetId;
 
     if (st.status === 'completed' || st.model_ready) {
@@ -688,7 +687,7 @@
       syncInvertButtonState();
       el.pillTrain.classList.add('done');
       el.pillInfer.classList.add('active');
-      el.trainStatusBadge.className = 'badge badge-ok';
+      el.trainStatusBadge.className = 'metric-tag badge-ok';
       el.trainStatusBadge.textContent = `Entrenado (${(st.metrics.device || 'cpu').toUpperCase()} · ${st.metrics.elapsed_sec || st.elapsed_sec}s)`;
       el.trainErrorBadge.textContent = `Error val: ${st.metrics.val_point_error_px ?? '—'} px`;
       el.trainIouBadge.textContent = `IoU val: ${st.metrics.val_image_iou_pct ?? '—'} %`;
@@ -701,7 +700,7 @@
       el.btnMorphToggle.disabled = true;
       el.morphSlider.disabled = true;
       syncInvertButtonState();
-      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = `Error: ${st.error}`;
     } else {
       state.modelReady = false;
@@ -712,7 +711,7 @@
       el.morphSlider.disabled = true;
       syncInvertButtonState();
       el.pillTrain.classList.remove('done');
-      el.trainStatusBadge.className = 'badge badge-muted';
+      el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = 'Sin modelo entrenado';
       el.trainErrorBadge.textContent = 'Error val: — px';
       el.trainIouBadge.textContent = 'IoU imagen: — %';
@@ -727,24 +726,23 @@
   }
 
   async function checkBenchmarkState(datasetId) {
+    if (state.benchPollTimer) {
+      clearTimeout(state.benchPollTimer);
+      state.benchPollTimer = null;
+    }
     if (!datasetId) {
       drawBenchmarkChart([]);
       return;
     }
     try {
       const bst = await apiJson(`/api/benchmark/${encodeURIComponent(datasetId)}`);
+      if (datasetId !== state.activeDatasetId) return;
       drawBenchmarkChart(bst.points);
       if (bst.status === 'running') {
         el.btnRunBenchmark.disabled = true;
         el.benchStatusText.textContent = `Benchmark paso ${bst.current_step}/${bst.total_steps} (${bst.elapsed_sec}s)...`;
-        if (!state.benchPollTimer) {
-          state.benchPollTimer = setInterval(() => checkBenchmarkState(datasetId), 450);
-        }
+        state.benchPollTimer = setTimeout(() => checkBenchmarkState(datasetId), 480);
         return;
-      }
-      if (state.benchPollTimer) {
-        clearInterval(state.benchPollTimer);
-        state.benchPollTimer = null;
       }
       el.btnRunBenchmark.disabled = !state.activeDatasetId;
       if (bst.status === 'completed' && bst.points.length > 0) {
@@ -802,11 +800,11 @@
   function applyPredictionBundle(data) {
     el.aiImageOut.src = data.ai_image_b64;
     el.gtImageOut.src = data.gt_image_b64;
-    drawContourCanvas(el.aiPointsCanvas, [{ pts: data.ai_points, color: '#a78bfa' }]);
-    drawContourCanvas(el.gtPointsCanvas, [{ pts: data.gt_points, color: '#22d3ee' }]);
+    drawContourCanvas(el.aiPointsCanvas, [{ pts: data.ai_points, color: '#f59e0b' }]);
+    drawContourCanvas(el.gtPointsCanvas, [{ pts: data.gt_points, color: '#2dd4bf' }]);
     drawContourCanvas(el.overlayCanvas, [
-      { pts: data.gt_points, color: '#22d3ee', dashed: false },
-      { pts: data.ai_points, color: '#a78bfa', dashed: true },
+      { pts: data.gt_points, color: '#2dd4bf', dashed: false },
+      { pts: data.ai_points, color: '#f59e0b', dashed: true },
     ]);
     el.inferErrStat.textContent = `${data.comparison.point_error_px_256} px`;
     el.inferIouStat.textContent = `${data.comparison.image_iou_pct} %`;
@@ -834,7 +832,7 @@
     const px = ((z1 + 2.0) / 4.0) * w;
     const py = ((-z2 + 2.0) / 4.0) * h;
 
-    ctx.fillStyle = '#a78bfa';
+    ctx.fillStyle = '#f59e0b';
     ctx.beginPath();
     ctx.arc(px, py, 5, 0, Math.PI * 2);
     ctx.fill();
@@ -920,7 +918,7 @@
       clearTimeout(state.morphTimer);
       state.morphTimer = null;
     }
-    el.btnMorphToggle.textContent = '▶ Morph A→B';
+    el.btnMorphToggle.textContent = '▶ Morph';
     updateMorphLabel();
   }
 
@@ -1170,7 +1168,7 @@
         el.inspectorTensors.innerHTML = '';
         for (const [k, meta] of Object.entries(info.tensors || {})) {
           const b = document.createElement('span');
-          b.className = 'badge badge-cyan';
+          b.className = 'metric-tag tag-teal';
           b.textContent = `${k}: [${meta.shape.join('×')}] ${meta.dtype}`;
           el.inspectorTensors.appendChild(b);
         }
@@ -1331,7 +1329,7 @@
       ensureMorphEndpoints();
       state.morphRunning = true;
       state.morphStep = 0;
-      el.btnMorphToggle.textContent = '⏸ Pausar Morph';
+      el.btnMorphToggle.textContent = '⏸ Pausa';
       stepMorphLoop();
     });
 
@@ -1375,30 +1373,27 @@
       out.width = 1200;
       out.height = 640;
       const ctx = out.getContext('2d');
-      const grad = ctx.createLinearGradient(0, 0, 1200, 640);
-      grad.addColorStop(0, '#040711');
-      grad.addColorStop(1, '#0c152e');
-      ctx.fillStyle = grad;
+      ctx.fillStyle = '#090b10';
       ctx.fillRect(0, 0, 1200, 640);
 
-      ctx.fillStyle = '#22d3ee';
-      ctx.font = 'bold 14px JetBrains Mono, monospace';
+      ctx.fillStyle = '#2dd4bf';
+      ctx.font = 'bold 13px JetBrains Mono, monospace';
       ctx.fillText('FOURIER AI LAB · SÍNTESIS NEURO-ESPECTRAL PYTORCH VS FOURIER EXACTO', 36, 40);
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = '#f1f5f9';
       ctx.font = 'bold 26px Plus Jakarta Sans, sans-serif';
       ctx.fillText(`Dataset: ${state.activeDatasetId}  (${state.currentFamilyId})`, 36, 74);
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#8b95a7';
       ctx.font = '14px JetBrains Mono, monospace';
       ctx.fillText(el.liveFormulaText.textContent.slice(0, 110), 36, 102);
 
       const panels = [
-        { title: 'IA Generativa (PyTorch)', color: '#a78bfa', canvas: el.aiPointsCanvas, img: el.aiImageOut, x: 36 },
-        { title: 'Fórmula Exacta (Fourier)', color: '#22d3ee', canvas: el.gtPointsCanvas, img: el.gtImageOut, x: 422 },
-        { title: 'Superposición & Métrica', color: '#34d399', canvas: el.overlayCanvas, img: null, x: 808 },
+        { title: 'IA Generativa (PyTorch)', color: '#f59e0b', canvas: el.aiPointsCanvas, img: el.aiImageOut, x: 36 },
+        { title: 'Fórmula Exacta (Fourier)', color: '#2dd4bf', canvas: el.gtPointsCanvas, img: el.gtImageOut, x: 422 },
+        { title: 'Superposición & Métricas', color: '#22c55e', canvas: el.overlayCanvas, img: null, x: 808 },
       ];
       for (const p of panels) {
-        ctx.fillStyle = 'rgba(11, 18, 34, 0.9)';
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.fillStyle = '#11141c';
+        ctx.strokeStyle = '#252b3b';
         ctx.lineWidth = 1.5;
         ctx.fillRect(p.x, 124, 356, 300);
         ctx.strokeRect(p.x, 124, 356, 300);
@@ -1411,24 +1406,24 @@
           ctx.drawImage(p.img, p.x + 240, 206, 96, 96);
           ctx.imageSmoothingEnabled = true;
         } else {
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = '#8b95a7';
           ctx.font = '12px Plus Jakarta Sans, sans-serif';
           ctx.fillText('Error contorno:', p.x + 240, 218);
-          ctx.fillStyle = '#34d399';
+          ctx.fillStyle = '#f1f5f9';
           ctx.font = 'bold 26px JetBrains Mono, monospace';
           ctx.fillText(el.inferErrStat.textContent, p.x + 240, 248);
-          ctx.fillStyle = '#94a3b8';
+          ctx.fillStyle = '#8b95a7';
           ctx.font = '12px Plus Jakarta Sans, sans-serif';
           ctx.fillText('Similitud IoU:', p.x + 240, 294);
-          ctx.fillStyle = '#34d399';
+          ctx.fillStyle = '#2dd4bf';
           ctx.font = 'bold 26px JetBrains Mono, monospace';
           ctx.fillText(el.inferIouStat.textContent, p.x + 240, 324);
         }
       }
 
-      ctx.fillStyle = '#22d3ee';
+      ctx.fillStyle = '#2dd4bf';
       ctx.font = 'bold 13px JetBrains Mono, monospace';
-      ctx.fillText('ESPECTRO ARMÓNICO |cₖ| (k=1..16): FOURIER EXACTO (CIAN) VS IA PYTORCH (VIOLETA)', 36, 456);
+      ctx.fillText('ESPECTRO ARMÓNICO |cₖ| (k=1..16): FOURIER EXACTO (TEAL) VS IA PYTORCH (ÁMBAR)', 36, 456);
       ctx.drawImage(el.spectrumChart, 36, 470, 1128, 134);
 
       const link = document.createElement('a');

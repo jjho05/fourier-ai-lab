@@ -280,6 +280,8 @@ def _train_worker(dataset_id: str, epochs: int, batch_size: int, lr: float, seed
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         ckpt_path = MODELS_DIR / f"{dataset_id}.pt"
         cpu_state = {k: v.detach().cpu() for k, v in model.state_dict().items()}
+        family_id_str = str(bundle["manifest"]["family_id"])
+        default_map = clamp_params(family_id_str, {})
         payload = {
             "state_dict": cpu_state,
             "arch_version": 2,
@@ -288,19 +290,20 @@ def _train_worker(dataset_id: str, epochs: int, batch_size: int, lr: float, seed
             "param_keys": bundle["param_keys"],
             "param_mins": bundle["param_mins"],
             "param_maxs": bundle["param_maxs"],
-            "family_id": bundle["manifest"]["family_id"],
+            "param_defaults": np.asarray([default_map.get(k, 0.0) for k in bundle["param_keys"]], dtype=np.float32),
+            "family_id": family_id_str,
             "metrics": final_metrics,
         }
         torch.save(payload, str(ckpt_path))
         model_cpu = ConditionalFourierGenerator(param_dim=param_dim, max_harmonic=MAX_HARMONIC)
         model_cpu.load_state_dict(cpu_state)
         model_cpu.eval()
-        _LOADED_MODELS[dataset_id] = {
-            "model": model_cpu,
-            "meta": payload,
-        }
 
         with _LOCK:
+            _LOADED_MODELS[dataset_id] = {
+                "model": model_cpu,
+                "meta": payload,
+            }
             st = _JOBS[dataset_id]
             st.status = "completed"
             st.metrics = final_metrics
@@ -523,8 +526,9 @@ def get_benchmark_status(dataset_id: str) -> dict[str, Any]:
 
 def _ensure_loaded_model(dataset_id: str) -> dict[str, Any]:
     dataset_id = validate_dataset_id(dataset_id)
-    if dataset_id in _LOADED_MODELS:
-        return _LOADED_MODELS[dataset_id]
+    with _LOCK:
+        if dataset_id in _LOADED_MODELS:
+            return _LOADED_MODELS[dataset_id]
     ckpt = MODELS_DIR / f"{dataset_id}.pt"
     if not ckpt.exists():
         raise FileNotFoundError(f"Primero entrena el modelo de IA para el dataset '{dataset_id}'.")
@@ -536,7 +540,8 @@ def _ensure_loaded_model(dataset_id: str) -> dict[str, Any]:
     model.load_state_dict(meta["state_dict"])
     model.eval()
     loaded = {"model": model, "meta": meta}
-    _LOADED_MODELS[dataset_id] = loaded
+    with _LOCK:
+        _LOADED_MODELS[dataset_id] = loaded
     return loaded
 
 
@@ -700,7 +705,7 @@ def main() -> None:
     keys = list(meta["param_keys"])
     mins = np.asarray(meta["param_mins"], dtype=np.float32)
     maxs = np.asarray(meta["param_maxs"], dtype=np.float32)
-    defaults = (mins + maxs) * 0.5
+    defaults = np.asarray(meta.get("param_defaults", (mins + maxs) * 0.5), dtype=np.float32)
     vec = np.array([float(user_params.get(k, d)) for k, d in zip(keys, defaults)], dtype=np.float32)
     x_norm = ((np.clip(vec, mins, maxs) - mins) / np.maximum(maxs - mins, 1e-6)) * 2.0 - 1.0
 
