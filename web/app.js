@@ -23,6 +23,12 @@
     morphRunning: false,
     morphTimer: null,
     morphStep: 0,
+    activeTab: 'sim',
+    lastLossHistory: [],
+    lastLossMetrics: null,
+    lastBenchPoints: [],
+    lastGtSpectrum: null,
+    lastAiSpectrum: null,
   };
 
   const el = {
@@ -93,9 +99,16 @@
     inferIouStat: document.getElementById('inferIouStat'),
     spectrumChart: document.getElementById('spectrumChart'),
     invertEstimateNote: document.getElementById('invertEstimateNote'),
-    pillDataset: document.getElementById('pillDataset'),
-    pillTrain: document.getElementById('pillTrain'),
-    pillInfer: document.getElementById('pillInfer'),
+    tabBtns: Array.from(document.querySelectorAll('.tab-btn[data-tab]')),
+    tabPanes: Array.from(document.querySelectorAll('.tab-pane[data-tab-pane]')),
+    tabDatasetDot: document.getElementById('tabDatasetDot'),
+    tabModelDot: document.getElementById('tabModelDot'),
+    railAppendNote: document.getElementById('railAppendNote'),
+    btnGoToEval: document.getElementById('btnGoToEval'),
+    evalEmptyCallout: document.getElementById('evalEmptyCallout'),
+    btnEvalGoTrain: document.getElementById('btnEvalGoTrain'),
+    btnEvalDemo: document.getElementById('btnEvalDemo'),
+    btnOpenDrawFromEval: document.getElementById('btnOpenDrawFromEval'),
     inspectorModal: document.getElementById('inspectorModal'),
     btnCloseInspector: document.getElementById('btnCloseInspector'),
     inspectorTensors: document.getElementById('inspectorTensors'),
@@ -228,7 +241,7 @@
       return;
     }
     const totalPow = items.reduce((acc, item) => acc + Number(item.amp || 0) ** 2, 0) || 1e-9;
-    for (const item of items.slice(0, 4)) {
+    for (const item of items.slice(0, 6)) {
       const tr = document.createElement('tr');
       const kNum = Number(item.k || 0);
       const amp = Number(item.amp || 0);
@@ -459,7 +472,7 @@
       el.btnExportBundle.disabled = true;
       el.btnUnseenRandom.disabled = true;
       el.btnMorphToggle.disabled = true;
-      el.pillDataset.classList.remove('done');
+      el.tabDatasetDot?.classList.remove('is-ready');
       el.galleryGrid.innerHTML =
         '<div class="empty-well">Genera un lote paramétrico o guarda variaciones para poblar las muestras.</div>';
       el.datasetStatusText.textContent = 'Listo para generar muestras etiquetadas.';
@@ -489,7 +502,7 @@
     el.btnInspectDataset.disabled = false;
     el.btnDeleteDataset.disabled = false;
     el.btnTrainModel.disabled = false;
-    el.pillDataset.classList.add('done');
+    el.tabDatasetDot?.classList.add('is-ready');
 
     const details = await apiJson(`/api/datasets/${encodeURIComponent(datasetId)}?limit=36`);
     const manifest = details.manifest;
@@ -659,6 +672,8 @@
   }
 
   function drawSpectrumChart(gtSpectrum, aiSpectrum) {
+    state.lastGtSpectrum = gtSpectrum;
+    state.lastAiSpectrum = aiSpectrum;
     const canvas = el.spectrumChart;
     const ctx = canvas.getContext('2d');
     const w = canvas.width;
@@ -711,7 +726,12 @@
       state.trainPollTimer = null;
     }
     if (!datasetId) {
+      state.lastLossHistory = [];
+      state.lastLossMetrics = null;
       drawLossChart([]);
+      el.tabModelDot?.classList.remove('is-ready', 'is-busy');
+      el.btnGoToEval?.classList.add('hidden');
+      el.evalEmptyCallout?.classList.remove('hidden');
       el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = 'Sin modelo entrenado';
       el.trainErrorBadge.textContent = 'Error val: — px';
@@ -729,9 +749,15 @@
 
     const st = await apiJson(`/api/train/${encodeURIComponent(datasetId)}`);
     if (datasetId !== state.activeDatasetId) return;
+    state.lastLossHistory = st.history || [];
+    state.lastLossMetrics = st.metrics || null;
     drawLossChart(st.history, st.metrics);
 
     if (st.status === 'running') {
+      el.tabModelDot?.classList.remove('is-ready');
+      el.tabModelDot?.classList.add('is-busy');
+      el.btnGoToEval?.classList.add('hidden');
+      el.evalEmptyCallout?.classList.remove('hidden');
       el.trainStatusBadge.className = 'metric-tag badge-cyan';
       el.trainStatusBadge.textContent = `Entrenando ${st.current_epoch}/${st.epochs} (${st.elapsed_sec}s)`;
       el.btnTrainModel.disabled = true;
@@ -756,8 +782,10 @@
       el.btnMorphToggle.disabled = false;
       el.morphSlider.disabled = false;
       syncInvertButtonState();
-      el.pillTrain.classList.add('done');
-      el.pillInfer.classList.add('active');
+      el.tabModelDot?.classList.remove('is-busy');
+      el.tabModelDot?.classList.add('is-ready');
+      el.btnGoToEval?.classList.remove('hidden');
+      el.evalEmptyCallout?.classList.add('hidden');
       el.trainStatusBadge.className = 'metric-tag badge-ok';
       el.trainStatusBadge.textContent = `Entrenado (${(st.metrics.device || 'cpu').toUpperCase()} · ${st.metrics.elapsed_sec || st.elapsed_sec}s)`;
       el.trainErrorBadge.textContent = `Error val: ${st.metrics.val_point_error_px ?? '—'} px`;
@@ -771,6 +799,9 @@
       el.btnMorphToggle.disabled = true;
       el.morphSlider.disabled = true;
       syncInvertButtonState();
+      el.tabModelDot?.classList.remove('is-ready', 'is-busy');
+      el.btnGoToEval?.classList.add('hidden');
+      el.evalEmptyCallout?.classList.remove('hidden');
       el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = `Error: ${st.error}`;
     } else {
@@ -781,7 +812,9 @@
       el.btnMorphToggle.disabled = true;
       el.morphSlider.disabled = true;
       syncInvertButtonState();
-      el.pillTrain.classList.remove('done');
+      el.tabModelDot?.classList.remove('is-ready', 'is-busy');
+      el.btnGoToEval?.classList.add('hidden');
+      el.evalEmptyCallout?.classList.remove('hidden');
       el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = 'Sin modelo entrenado';
       el.trainErrorBadge.textContent = 'Error val: — px';
@@ -802,12 +835,14 @@
       state.benchPollTimer = null;
     }
     if (!datasetId) {
+      state.lastBenchPoints = [];
       drawBenchmarkChart([]);
       return;
     }
     try {
       const bst = await apiJson(`/api/benchmark/${encodeURIComponent(datasetId)}`);
       if (datasetId !== state.activeDatasetId) return;
+      state.lastBenchPoints = bst.points || [];
       drawBenchmarkChart(bst.points);
       if (bst.status === 'running') {
         el.btnRunBenchmark.disabled = true;
@@ -880,7 +915,6 @@
     el.inferErrStat.textContent = `${data.comparison.point_error_px_256} px`;
     el.inferIouStat.textContent = `${data.comparison.image_iou_pct} %`;
     drawSpectrumChart(data.gt_spectrum, data.ai_spectrum);
-    el.pillInfer.classList.add('done');
   }
 
   function renderLatentPad() {
@@ -1084,6 +1118,29 @@
     el.datasetStatusText.textContent = `Contorno FFT extraído y guardado de '${file.name}'.`;
   }
 
+  function switchTab(tabName) {
+    if (!tabName) return;
+    state.activeTab = tabName;
+    for (const btn of el.tabBtns) {
+      const active = btn.dataset.tab === tabName;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    for (const pane of el.tabPanes) {
+      pane.classList.toggle('hidden', pane.dataset.tabPane !== tabName);
+    }
+    if (tabName === 'train') {
+      drawLossChart(state.lastLossHistory, state.lastLossMetrics);
+      drawBenchmarkChart(state.lastBenchPoints);
+    } else if (tabName === 'eval') {
+      renderLatentPad();
+      drawSpectrumChart(state.lastGtSpectrum, state.lastAiSpectrum);
+      if (state.modelReady && state.activeDatasetId && !state.morphRunning) {
+        runInferencePreview();
+      }
+    }
+  }
+
   async function applyInversionResult(res, labelPrefix) {
     Object.assign(state.params, res.estimated_params);
     renderSliders();
@@ -1097,24 +1154,42 @@
     el.livePngPreview.src = prev.image_b64;
     el.liveFormulaText.textContent = prev.formula_str;
     el.energyBadge.textContent = `Energía: ${prev.energy_pct}%`;
+    renderHarmonicsTable(prev.epicycles);
     const summary = Object.entries(res.estimated_params).slice(0, 4).map(([k, v]) => `${k}=${v}`).join(', ');
     el.invertEstimateNote.textContent = `${labelPrefix}: ${summary}`;
+    switchTab('eval');
+  }
+
+  async function triggerDemoBootstrap(triggerBtn) {
+    stopMorph();
+    if (triggerBtn) triggerBtn.disabled = true;
+    el.datasetStatusText.textContent = 'Preparando demo oficial (320 muestras + PyTorch MPS)...';
+    try {
+      const res = await apiJson('/api/demo/bootstrap', { method: 'POST' });
+      await refreshDatasetList(res.dataset_id);
+      switchTab('eval');
+    } catch (err) {
+      el.datasetStatusText.textContent = err.message;
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
   }
 
   function bindEvents() {
-    el.btnDemoBootstrap.addEventListener('click', async () => {
-      stopMorph();
-      el.btnDemoBootstrap.disabled = true;
-      el.datasetStatusText.textContent = 'Preparando demo oficial (320 muestras + PyTorch MPS)...';
-      try {
-        const res = await apiJson('/api/demo/bootstrap', { method: 'POST' });
-        await refreshDatasetList(res.dataset_id);
-      } catch (err) {
-        el.datasetStatusText.textContent = err.message;
-      } finally {
-        el.btnDemoBootstrap.disabled = false;
-      }
+    for (const btn of el.tabBtns) {
+      btn.addEventListener('click', () => {
+        switchTab(btn.dataset.tab);
+      });
+    }
+
+    el.btnGoToEval?.addEventListener('click', () => switchTab('eval'));
+    el.btnEvalGoTrain?.addEventListener('click', () => switchTab('train'));
+    el.btnOpenDrawFromEval?.addEventListener('click', () => {
+      el.drawPadBox.classList.remove('hidden');
+      renderDrawPad();
     });
+    el.btnEvalDemo?.addEventListener('click', () => triggerDemoBootstrap(el.btnEvalDemo));
+    el.btnDemoBootstrap.addEventListener('click', () => triggerDemoBootstrap(el.btnDemoBootstrap));
 
     el.familySelect.addEventListener('change', () => {
       stopMorph();
@@ -1295,8 +1370,16 @@
           }),
         });
         await refreshDatasetList(res.manifest.dataset_id);
+        if (el.railAppendNote) {
+          el.railAppendNote.textContent = `Guardada en '${res.manifest.dataset_id}' (${res.manifest.count} muestras).`;
+          el.railAppendNote.classList.remove('hidden');
+        }
       } catch (err) {
         el.datasetStatusText.textContent = err.message;
+        if (el.railAppendNote) {
+          el.railAppendNote.textContent = err.message;
+          el.railAppendNote.classList.remove('hidden');
+        }
       }
     });
 
@@ -1318,8 +1401,16 @@
           }),
         });
         await refreshDatasetList(res.manifest.dataset_id);
+        if (el.railAppendNote) {
+          el.railAppendNote.textContent = `Guardada en '${res.manifest.dataset_id}' (${res.manifest.count} muestras).`;
+          el.railAppendNote.classList.remove('hidden');
+        }
       } catch (err) {
         el.datasetStatusText.textContent = err.message;
+        if (el.railAppendNote) {
+          el.railAppendNote.textContent = err.message;
+          el.railAppendNote.classList.remove('hidden');
+        }
       } finally {
         el.btnGenerateDataset.disabled = false;
       }

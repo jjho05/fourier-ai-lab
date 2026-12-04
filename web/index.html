@@ -27,14 +27,21 @@
         </div>
       </div>
 
-      <nav class="pipeline-strip" aria-label="Etapas del flujo">
-        <span class="step-item active" data-step="1"><em>1</em> Parámetros</span>
-        <span class="step-sep">/</span>
-        <span class="step-item" id="pillDataset" data-step="2"><em>2</em> Dataset</span>
-        <span class="step-sep">/</span>
-        <span class="step-item" id="pillTrain" data-step="3"><em>3</em> Entrenamiento</span>
-        <span class="step-sep">/</span>
-        <span class="step-item" id="pillInfer" data-step="4"><em>4</em> Evaluación IA</span>
+      <nav class="tab-strip" role="tablist" aria-label="Módulos del laboratorio">
+        <button id="tabBtnSim" class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="sim">
+          <em>1</em>
+          <span>Simulador Fourier</span>
+        </button>
+        <button id="tabBtnTrain" class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="train">
+          <em>2</em>
+          <span>Dataset y PyTorch</span>
+          <span id="tabDatasetDot" class="tab-dot" title="Estado del dataset"></span>
+        </button>
+        <button id="tabBtnEval" class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="eval">
+          <em>3</em>
+          <span>Evaluación IA</span>
+          <span id="tabModelDot" class="tab-dot" title="Estado del modelo entrenado"></span>
+        </button>
       </nav>
 
       <div class="topbar-actions">
@@ -131,296 +138,355 @@
           <button id="btnAppendSample" class="btn btn-subtle btn-full compact-btn" type="button">
             + Guardar variación al dataset
           </button>
+          <p id="railAppendNote" class="status-note hidden"></p>
         </section>
       </aside>
 
-      <!-- ÁREA PRINCIPAL DE TRABAJO -->
+      <!-- ÁREA PRINCIPAL CON PESTAÑAS -->
       <section class="workspace">
-        <div class="top-split">
-          <!-- TARJETA 1: SIMULACIÓN MATEMÁTICA EN VIVO -->
-          <article class="panel stage-panel">
-            <div class="panel-header">
-              <div>
-                <span class="section-label">1 · SIMULACIÓN DE FOURIER</span>
-                <h2>Curva Activa &amp; Epiciclos</h2>
-              </div>
-              <div class="header-meta">
-                <span id="energyBadge" class="metric-tag tag-teal">Energía: — %</span>
-                <label class="chk-inline">
-                  <input id="toggleEpicycles" type="checkbox" checked />
-                  <span>Epiciclos</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="live-stage-row">
-              <div class="canvas-well main-well">
-                <canvas id="liveCanvas" width="400" height="400"></canvas>
-              </div>
-              <div class="raster-tile">
-                <span class="mini-kicker">Entrada visual 64×64</span>
-                <img
-                  id="livePngPreview"
-                  src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-                  alt="Muestra 64x64"
-                />
-                <span class="mono-caption">128 pts · PNG LANCZOS</span>
-              </div>
-            </div>
-
-            <div class="formula-well">
-              <span class="mini-kicker">SERIE ACTIVA</span>
-              <code id="liveFormulaText">z(t) ≈ ...</code>
-            </div>
-
-            <div class="formula-well formula-analytical">
-              <span class="mini-kicker">ECUACIÓN ANALÍTICA BASE</span>
-              <code id="familyEquationText">—</code>
-            </div>
-
-            <div class="harmonics-box">
-              <div class="section-head">
-                <span class="mini-kicker">ARMÓNICOS DOMINANTES (FFT / EPICICLOS)</span>
-                <span class="mono-caption">Top 4 |cₖ|</span>
-              </div>
-              <table class="harmonics-table" aria-label="Armónicos dominantes de Fourier">
-                <thead>
-                  <tr>
-                    <th>k</th>
-                    <th>Amplitud |cₖ|</th>
-                    <th>Peso</th>
-                    <th>Fase ∠</th>
-                  </tr>
-                </thead>
-                <tbody id="harmonicsTableBody"></tbody>
-              </table>
-            </div>
-          </article>
-
-          <!-- TARJETA 2: DATASET + ENTRENAMIENTO PYTORCH + ESCALAMIENTO -->
-          <article class="panel train-panel">
-            <div class="panel-header">
-              <div>
-                <span class="section-label">2 · DATASET Y MODELO PYTORCH</span>
-                <h2>Galería &amp; Entrenamiento</h2>
-              </div>
-              <div class="input-with-action compact-group">
-                <select id="datasetSelector" class="control-select compact-select" title="Datasets guardados"></select>
-                <button id="btnDeleteDataset" class="btn-icon-danger" type="button" title="Eliminar dataset seleccionado" disabled aria-label="Eliminar dataset">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="3 6 5 6 21 6" />
-                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                    <path d="M10 11v6M14 11v6" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="dataset-builder-card">
-              <div class="dataset-builder-row">
-                <div class="field-grow">
-                  <label class="field-label" for="datasetIdInput">Identificador de dataset</label>
-                  <input id="datasetIdInput" class="control-input" type="text" value="fourier_dataset_01" />
+        <!-- PESTAÑA 1: SIMULADOR DE FOURIER -->
+        <section class="tab-pane" data-tab-pane="sim" role="tabpanel" aria-labelledby="tabBtnSim">
+          <div class="sim-tab-grid">
+            <article class="panel stage-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="section-label">1 · SIMULACIÓN DE FOURIER</span>
+                  <h2>Curva Activa &amp; Epiciclos</h2>
                 </div>
-                <div class="field-fixed">
-                  <label class="field-label" for="sampleCountInput">Muestras (N)</label>
-                  <input id="sampleCountInput" class="control-input mono-num" type="number" min="16" max="1500" value="240" />
-                </div>
-                <div class="field-action">
-                  <button id="btnGenerateDataset" class="btn btn-primary compact-btn" type="button">
-                    Generar Dataset
-                  </button>
+                <div class="header-meta">
+                  <span id="energyBadge" class="metric-tag tag-teal">Energía: — %</span>
+                  <label class="chk-inline">
+                    <input id="toggleEpicycles" type="checkbox" checked />
+                    <span>Epiciclos</span>
+                  </label>
                 </div>
               </div>
-              <div class="dataset-builder-foot">
-                <p id="datasetStatusText" class="status-note">Listo para generar muestras etiquetadas.</p>
-                <div class="inline-actions">
-                  <button id="btnInspectDataset" class="btn btn-subtle compact-btn" type="button" disabled>
-                    CSV / Tensores
-                  </button>
-                  <button id="btnDownloadZip" class="btn btn-subtle compact-btn" type="button" disabled>
-                    Descargar .ZIP
-                  </button>
+
+              <div class="live-stage-row">
+                <div class="canvas-well main-well">
+                  <canvas id="liveCanvas" width="420" height="420"></canvas>
+                </div>
+                <div class="raster-tile">
+                  <span class="mini-kicker">Entrada visual 64×64</span>
+                  <img
+                    id="livePngPreview"
+                    src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+                    alt="Muestra 64x64"
+                  />
+                  <span class="mono-caption">128 pts · PNG LANCZOS</span>
+                  <span class="helper-text tile-note">Así ve exactamente tu curva la red neuronal CNN.</span>
                 </div>
               </div>
-            </div>
+            </article>
 
-            <div id="galleryGrid" class="gallery-grid">
-              <div class="empty-well">
-                Genera un lote paramétrico o guarda variaciones para poblar las muestras.
+            <article class="panel math-detail-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="section-label">DESCOMPOSICIÓN ESPECTRAL</span>
+                  <h2>Serie Compleja &amp; Armónicos</h2>
+                </div>
               </div>
-            </div>
 
-            <div class="train-toolbar">
-              <label class="inline-num-field">
-                <span>Épocas</span>
-                <input id="epochsInput" class="control-input compact-num mono-num" type="number" min="15" max="300" value="80" />
-              </label>
-              <button id="btnTrainModel" class="btn btn-amber grow-btn" type="button" disabled>
-                Entrenar IA PyTorch
-              </button>
-              <button id="btnExportBundle" class="btn btn-subtle compact-btn" type="button" disabled title="Descargar script infer.py + checkpoint model.pt">
-                Exportar .py
-              </button>
-            </div>
-
-            <div class="status-strip">
-              <span id="trainStatusBadge" class="metric-tag">Sin modelo entrenado</span>
-              <span id="trainErrorBadge" class="metric-tag">Error val: — px</span>
-              <span id="trainIouBadge" class="metric-tag">IoU val: — %</span>
-            </div>
-
-            <div class="chart-well">
-              <canvas id="lossChart" width="520" height="96"></canvas>
-            </div>
-
-            <div class="bench-section">
-              <div class="bench-header">
-                <span class="section-label">CURVA DE ESCALAMIENTO (TAMAÑO DE DATASET)</span>
-                <button id="btnRunBenchmark" class="btn-mini" type="button" disabled>
-                  Benchmark 25%→100%
-                </button>
+              <div class="formula-well">
+                <span class="mini-kicker">SERIE ACTIVA (DFT / IFFT)</span>
+                <code id="liveFormulaText">z(t) ≈ ...</code>
               </div>
-              <div class="chart-well">
-                <canvas id="benchChart" width="520" height="78"></canvas>
+
+              <div class="formula-well formula-analytical">
+                <span class="mini-kicker">ECUACIÓN ANALÍTICA BASE</span>
+                <code id="familyEquationText">—</code>
               </div>
-              <p id="benchStatusText" class="status-note">
-                Mide la caída del error usando 25%, 60% y 100% del dataset.
+
+              <div class="harmonics-box">
+                <div class="section-head">
+                  <span class="mini-kicker">ARMÓNICOS DOMINANTES (EPICICLOS)</span>
+                  <span class="mono-caption">Top 6 |cₖ|</span>
+                </div>
+                <table class="harmonics-table" aria-label="Armónicos dominantes de Fourier">
+                  <thead>
+                    <tr>
+                      <th>k</th>
+                      <th>Amplitud |cₖ|</th>
+                      <th>Peso</th>
+                      <th>Fase ∠</th>
+                    </tr>
+                  </thead>
+                  <tbody id="harmonicsTableBody"></tbody>
+                </table>
+              </div>
+
+              <p class="helper-text">
+                Cada fila representa un vector rotatorio (epiciclo). Baja <strong>Armónicos conservados (M)</strong> en el panel izquierdo para observar cómo al filtrar altas frecuencias la curva se suaviza y cae la energía de Parseval.
               </p>
+            </article>
+          </div>
+        </section>
+
+        <!-- PESTAÑA 2: DATASET Y ENTRENAMIENTO PYTORCH -->
+        <section class="tab-pane hidden" data-tab-pane="train" role="tabpanel" aria-labelledby="tabBtnTrain">
+          <div class="train-tab-grid">
+            <article class="panel dataset-col-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="section-label">2A · DATASET PARAMÉTRICO</span>
+                  <h2>Generador &amp; Galería</h2>
+                </div>
+                <div class="input-with-action compact-group">
+                  <select id="datasetSelector" class="control-select compact-select" title="Datasets guardados"></select>
+                  <button id="btnDeleteDataset" class="btn-icon-danger" type="button" title="Eliminar dataset seleccionado" disabled aria-label="Eliminar dataset">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <polyline points="3 6 5 6 21 6" />
+                      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                      <path d="M10 11v6M14 11v6" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="dataset-builder-card">
+                <div class="dataset-builder-row">
+                  <div class="field-grow">
+                    <label class="field-label" for="datasetIdInput">Identificador de dataset</label>
+                    <input id="datasetIdInput" class="control-input" type="text" value="fourier_dataset_01" />
+                  </div>
+                  <div class="field-fixed">
+                    <label class="field-label" for="sampleCountInput">Muestras (N)</label>
+                    <input id="sampleCountInput" class="control-input mono-num" type="number" min="16" max="1500" value="240" />
+                  </div>
+                  <div class="field-action">
+                    <button id="btnGenerateDataset" class="btn btn-primary compact-btn" type="button">
+                      Generar Dataset
+                    </button>
+                  </div>
+                </div>
+                <div class="dataset-builder-foot">
+                  <p id="datasetStatusText" class="status-note">Listo para generar muestras etiquetadas.</p>
+                  <div class="inline-actions">
+                    <button id="btnInspectDataset" class="btn btn-subtle compact-btn" type="button" disabled>
+                      CSV / Tensores
+                    </button>
+                    <button id="btnDownloadZip" class="btn btn-subtle compact-btn" type="button" disabled>
+                      Descargar .ZIP
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="galleryGrid" class="gallery-grid gallery-tall">
+                <div class="empty-well">
+                  Genera un lote paramétrico o guarda variaciones para poblar las muestras.
+                </div>
+              </div>
+            </article>
+
+            <article class="panel train-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="section-label">2B · ENTRENAMIENTO LOCAL EN PYTORCH</span>
+                  <h2>Convergencia &amp; Escalamiento</h2>
+                </div>
+                <button id="btnGoToEval" class="btn-mini hidden" type="button">
+                  Abrir Evaluación IA →
+                </button>
+              </div>
+
+              <div class="train-toolbar">
+                <label class="inline-num-field">
+                  <span>Épocas</span>
+                  <input id="epochsInput" class="control-input compact-num mono-num" type="number" min="15" max="300" value="80" />
+                </label>
+                <button id="btnTrainModel" class="btn btn-amber grow-btn" type="button" disabled>
+                  Entrenar IA PyTorch
+                </button>
+                <button id="btnExportBundle" class="btn btn-subtle compact-btn" type="button" disabled title="Descargar script infer.py + checkpoint model.pt">
+                  Exportar .py
+                </button>
+              </div>
+
+              <div class="status-strip">
+                <span id="trainStatusBadge" class="metric-tag">Sin modelo entrenado</span>
+                <span id="trainErrorBadge" class="metric-tag">Error val: — px</span>
+                <span id="trainIouBadge" class="metric-tag">IoU val: — %</span>
+              </div>
+
+              <div class="chart-well">
+                <canvas id="lossChart" width="540" height="136"></canvas>
+              </div>
+
+              <div class="bench-section">
+                <div class="bench-header">
+                  <span class="section-label">CURVA DE ESCALAMIENTO (TAMAÑO DE DATASET)</span>
+                  <button id="btnRunBenchmark" class="btn-mini" type="button" disabled>
+                    Benchmark 25%→100%
+                  </button>
+                </div>
+                <div class="chart-well">
+                  <canvas id="benchChart" width="540" height="114"></canvas>
+                </div>
+                <p id="benchStatusText" class="status-note">
+                  Mide la caída del error usando 25%, 60% y 100% del dataset.
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- PESTAÑA 3: EVALUACIÓN IA -->
+        <section class="tab-pane hidden" data-tab-pane="eval" role="tabpanel" aria-labelledby="tabBtnEval">
+          <article class="panel eval-panel">
+            <div class="panel-header eval-header">
+              <div class="eval-heading-col">
+                <span class="section-label">3 · EVALUACIÓN IA (PRUEBA CIEGA VS FOURIER)</span>
+                <h2>Qué tan bien generaliza PyTorch</h2>
+                <p class="helper-text eval-lead">
+                  La red neuronal sintetiza la curva desde tus parámetros (sin ver la fórmula) y se compara contra Fourier exacto. También puedes estimar parámetros desde un dibujo o explorar el espacio latente.
+                </p>
+              </div>
+              <div class="eval-primary-actions">
+                <button id="btnOpenDrawFromEval" class="btn btn-subtle compact-btn" type="button">
+                  Probar con dibujo
+                </button>
+                <button id="btnUnseenRandom" class="btn btn-primary compact-btn" type="button" disabled>
+                  Probar parámetro inédito
+                </button>
+                <button id="btnSavePosterPng" class="btn btn-subtle compact-btn" type="button" disabled title="Exportar lámina comparativa PNG 1200×640">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  Lámina PNG
+                </button>
+              </div>
+            </div>
+
+            <div id="evalEmptyCallout" class="eval-callout hidden">
+              <div>
+                <strong>Aún no hay un modelo entrenado activo</strong>
+                <p class="helper-text">Entrena un modelo en la pestaña 2 o carga el experimento demostrativo oficial para habilitar la evaluación y el problema inverso.</p>
+              </div>
+              <div class="inline-actions">
+                <button id="btnEvalGoTrain" class="btn btn-subtle compact-btn" type="button">
+                  Ir a Dataset y PyTorch →
+                </button>
+                <button id="btnEvalDemo" class="btn btn-amber compact-btn" type="button">
+                  Cargar Demo instantánea
+                </button>
+              </div>
+            </div>
+
+            <div class="compare-grid">
+              <div class="compare-card">
+                <div class="compare-title">
+                  <span class="signal-dot dot-amber"></span>
+                  <span>IA Generativa (PyTorch)</span>
+                </div>
+                <span class="helper-text">Predicción neuronal sin ver la ecuación</span>
+                <div class="compare-pair">
+                  <canvas id="aiPointsCanvas" width="210" height="210"></canvas>
+                  <div class="thumb-col">
+                    <img
+                      id="aiImageOut"
+                      src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+                      alt="Imagen sintetizada por IA"
+                    />
+                    <span>CNN 64×64</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="compare-card">
+                <div class="compare-title">
+                  <span class="signal-dot dot-teal"></span>
+                  <span>Fórmula Exacta (Fourier)</span>
+                </div>
+                <span class="helper-text">Referencia matemática real (100%)</span>
+                <div class="compare-pair">
+                  <canvas id="gtPointsCanvas" width="210" height="210"></canvas>
+                  <div class="thumb-col">
+                    <img
+                      id="gtImageOut"
+                      src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
+                      alt="Imagen matemática exacta"
+                    />
+                    <span>Exacta 64×64</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="compare-card">
+                <div class="compare-title">
+                  <span class="signal-dot dot-ok"></span>
+                  <span>Superposición &amp; Métricas</span>
+                </div>
+                <span class="helper-text">Menor error px y mayor IoU % = mejor ajuste</span>
+                <div class="compare-pair">
+                  <canvas id="overlayCanvas" width="210" height="210"></canvas>
+                  <div class="telemetry-col">
+                    <div class="stat-block">
+                      <span class="stat-label">Error contorno</span>
+                      <strong id="inferErrStat" class="stat-value">— px</strong>
+                    </div>
+                    <div class="stat-block">
+                      <span class="stat-label">Similitud (IoU)</span>
+                      <strong id="inferIouStat" class="stat-value">— %</strong>
+                    </div>
+                    <div class="legend-inline">
+                      <span><i class="signal-dot dot-teal"></i>Fourier</span>
+                      <span><i class="signal-dot dot-amber"></i>IA</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="lower-split">
+              <div class="spectrum-box">
+                <div class="section-head">
+                  <span class="section-label">ESPECTRO ARMÓNICO |cₖ| (k = 1..16)</span>
+                  <span id="invertEstimateNote" class="mono-note"></span>
+                </div>
+                <div class="chart-well">
+                  <canvas id="spectrumChart" width="760" height="104"></canvas>
+                </div>
+              </div>
+
+              <div class="explore-box">
+                <div class="explore-block">
+                  <div class="section-head">
+                    <span class="section-label">MORPHING PARAMÉTRICO A → B</span>
+                    <span id="morphStatusText" class="mono-note">A/B libre</span>
+                  </div>
+                  <div class="morph-bar">
+                    <button id="btnSetA" class="btn-mini" type="button">Fijar A</button>
+                    <button id="btnSetB" class="btn-mini" type="button">Fijar B</button>
+                    <button id="btnMorphToggle" class="btn btn-subtle compact-btn" type="button" disabled>
+                      ▶ Morph
+                    </button>
+                    <input id="morphSlider" type="range" min="0" max="1" step="0.02" value="0" disabled title="Interpolación manual t ∈ [0, 1]" />
+                  </div>
+                </div>
+
+                <div class="explore-block">
+                  <div class="section-head">
+                    <span class="section-label">ESPACIO LATENTE CVAE (z₁, z₂)</span>
+                    <span id="latent2dVal" class="mono-note">0.0, 0.0</span>
+                  </div>
+                  <div class="latent-bar">
+                    <canvas id="latentPadCanvas" width="58" height="58"></canvas>
+                    <div class="latent-controls">
+                      <div class="latent-top-row">
+                        <button id="btnResetLatent" class="btn-mini" type="button">Centrar z=0</button>
+                        <span class="mini-kicker">Ruido: <strong id="latentNoiseVal" class="mono-inline">0.00</strong></span>
+                      </div>
+                      <input id="latentNoiseInput" type="range" min="0" max="1.2" step="0.05" value="0" />
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </article>
-        </div>
-
-        <!-- PANEL INFERIOR: EVALUACIÓN INÉDITA + ESPECTRO + MORPH/LATENTE -->
-        <article class="panel eval-panel">
-          <div class="panel-header eval-header">
-            <div>
-              <span class="section-label">3 · VALIDACIÓN EN PARÁMETROS INÉDITOS</span>
-              <h2>IA Neuro-Espectral vs Fórmula Exacta de Fourier</h2>
-            </div>
-            <div class="eval-primary-actions">
-              <button id="btnUnseenRandom" class="btn btn-primary compact-btn" type="button" disabled>
-                Probar parámetro inédito
-              </button>
-              <button id="btnSavePosterPng" class="btn btn-subtle compact-btn" type="button" disabled title="Exportar lámina comparativa PNG 1200×640">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                Lámina PNG
-              </button>
-            </div>
-          </div>
-
-          <div class="compare-grid">
-            <div class="compare-card">
-              <div class="compare-title">
-                <span class="signal-dot dot-amber"></span>
-                <span>IA Generativa (PyTorch)</span>
-              </div>
-              <div class="compare-pair">
-                <canvas id="aiPointsCanvas" width="210" height="210"></canvas>
-                <div class="thumb-col">
-                  <img
-                    id="aiImageOut"
-                    src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-                    alt="Imagen sintetizada por IA"
-                  />
-                  <span>CNN 64×64</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="compare-card">
-              <div class="compare-title">
-                <span class="signal-dot dot-teal"></span>
-                <span>Fórmula Exacta (Fourier)</span>
-              </div>
-              <div class="compare-pair">
-                <canvas id="gtPointsCanvas" width="210" height="210"></canvas>
-                <div class="thumb-col">
-                  <img
-                    id="gtImageOut"
-                    src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-                    alt="Imagen matemática exacta"
-                  />
-                  <span>Exacta 64×64</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="compare-card">
-              <div class="compare-title">
-                <span class="signal-dot dot-ok"></span>
-                <span>Superposición &amp; Métricas</span>
-              </div>
-              <div class="compare-pair">
-                <canvas id="overlayCanvas" width="210" height="210"></canvas>
-                <div class="telemetry-col">
-                  <div class="stat-block">
-                    <span class="stat-label">Error contorno</span>
-                    <strong id="inferErrStat" class="stat-value">— px</strong>
-                  </div>
-                  <div class="stat-block">
-                    <span class="stat-label">Similitud (IoU)</span>
-                    <strong id="inferIouStat" class="stat-value">— %</strong>
-                  </div>
-                  <div class="legend-inline">
-                    <span><i class="signal-dot dot-teal"></i>Fourier</span>
-                    <span><i class="signal-dot dot-amber"></i>IA</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="lower-split">
-            <div class="spectrum-box">
-              <div class="section-head">
-                <span class="section-label">ESPECTRO ARMÓNICO |cₖ| (k = 1..16)</span>
-                <span id="invertEstimateNote" class="mono-note"></span>
-              </div>
-              <div class="chart-well">
-                <canvas id="spectrumChart" width="760" height="88"></canvas>
-              </div>
-            </div>
-
-            <div class="explore-box">
-              <div class="explore-block">
-                <div class="section-head">
-                  <span class="section-label">MORPHING PARAMÉTRICO A → B</span>
-                  <span id="morphStatusText" class="mono-note">A/B libre</span>
-                </div>
-                <div class="morph-bar">
-                  <button id="btnSetA" class="btn-mini" type="button">Fijar A</button>
-                  <button id="btnSetB" class="btn-mini" type="button">Fijar B</button>
-                  <button id="btnMorphToggle" class="btn btn-subtle compact-btn" type="button" disabled>
-                    ▶ Morph
-                  </button>
-                  <input id="morphSlider" type="range" min="0" max="1" step="0.02" value="0" disabled title="Interpolación manual t ∈ [0, 1]" />
-                </div>
-              </div>
-
-              <div class="explore-block">
-                <div class="section-head">
-                  <span class="section-label">ESPACIO LATENTE CVAE (z₁, z₂)</span>
-                  <span id="latent2dVal" class="mono-note">0.0, 0.0</span>
-                </div>
-                <div class="latent-bar">
-                  <canvas id="latentPadCanvas" width="58" height="58"></canvas>
-                  <div class="latent-controls">
-                    <div class="latent-top-row">
-                      <button id="btnResetLatent" class="btn-mini" type="button">Centrar z=0</button>
-                      <span class="mini-kicker">Ruido: <strong id="latentNoiseVal" class="mono-inline">0.00</strong></span>
-                    </div>
-                    <input id="latentNoiseInput" type="range" min="0" max="1.2" step="0.05" value="0" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
+        </section>
       </section>
     </main>
 
