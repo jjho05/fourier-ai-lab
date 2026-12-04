@@ -167,14 +167,14 @@
                   <canvas id="liveCanvas" width="420" height="420"></canvas>
                 </div>
                 <div class="raster-tile">
-                  <span class="mini-kicker">Entrada visual 64×64</span>
+                  <span class="mini-kicker">Render HD 256×256</span>
                   <img
                     id="livePngPreview"
                     src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-                    alt="Muestra 64x64"
+                    alt="Muestra HD 256x256"
                   />
                   <span class="mono-caption">128 pts · PNG LANCZOS</span>
-                  <span class="helper-text tile-note">Así ve exactamente tu curva la red neuronal CNN.</span>
+                  <span class="helper-text tile-note">Salida PNG nítida (PyTorch entrena con mapa 64×64).</span>
                 </div>
               </div>
             </article>
@@ -252,6 +252,15 @@
                   <div class="field-fixed">
                     <label class="field-label" for="sampleCountInput">Muestras (N)</label>
                     <input id="sampleCountInput" class="control-input mono-num" type="number" min="16" max="1500" value="240" />
+                  </div>
+                  <div class="field-res">
+                    <label class="field-label" for="datasetImageSizeSelect">Resolución PNG</label>
+                    <select id="datasetImageSizeSelect" class="control-select" title="Resolución de los PNGs guardados y del ZIP">
+                      <option value="256" selected>256×256 HD</option>
+                      <option value="512">512×512 UHD</option>
+                      <option value="128">128×128</option>
+                      <option value="64">64×64 ligero</option>
+                    </select>
                   </div>
                   <div class="field-action">
                     <button id="btnGenerateDataset" class="btn btn-primary compact-btn" type="button">
@@ -343,6 +352,10 @@
                 </p>
               </div>
               <div class="eval-primary-actions">
+                <div class="segmented-mini" role="group" aria-label="Modo de miniatura raster">
+                  <button id="btnEvalModeHd" class="seg-btn active" type="button">HD 256px</button>
+                  <button id="btnEvalModeCnn" class="seg-btn" type="button">CNN 64px</button>
+                </div>
                 <button id="btnOpenDrawFromEval" class="btn btn-subtle compact-btn" type="button">
                   Probar con dibujo
                 </button>
@@ -390,7 +403,7 @@
                       src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
                       alt="Imagen sintetizada por IA"
                     />
-                    <span>CNN 64×64</span>
+                    <span id="aiImgLabel">IA HD 256×256</span>
                   </div>
                 </div>
               </div>
@@ -409,7 +422,7 @@
                       src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
                       alt="Imagen matemática exacta"
                     />
-                    <span>Exacta 64×64</span>
+                    <span id="gtImgLabel">Exacta 256×256</span>
                   </div>
                 </div>
               </div>

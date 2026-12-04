@@ -19,6 +19,7 @@ from PIL import Image
 
 from .dataset_builder import load_dataset_tensors, validate_dataset_id
 from .fourier_engine import (
+    DEFAULT_EXPORT_IMAGE_SIZE,
     IMG_SIZE,
     NUM_POINTS,
     clamp_params,
@@ -26,6 +27,7 @@ from .fourier_engine import (
     evaluate_sample,
     extract_contour_from_image_bytes,
     normalize_polyline_points,
+    render_curve_image,
 )
 from .model_arch import MAX_HARMONIC, ConditionalFourierGenerator
 
@@ -569,12 +571,15 @@ def _ensure_loaded_model(dataset_id: str) -> dict[str, Any]:
     return loaded
 
 
-def _img_tensor_to_b64_png(img_arr_64: np.ndarray) -> str:
-    arr_u8 = np.clip(np.round(img_arr_64 * 255.0), 0, 255).astype(np.uint8)
-    pil = Image.fromarray(arr_u8)
+def _pil_to_b64_png(pil: Image.Image) -> str:
     buf = io.BytesIO()
     pil.save(buf, format="PNG")
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def _img_tensor_to_b64_png(img_arr_64: np.ndarray) -> str:
+    arr_u8 = np.clip(np.round(img_arr_64 * 255.0), 0, 255).astype(np.uint8)
+    return _pil_to_b64_png(Image.fromarray(arr_u8))
 
 
 def _spectrum_bars_from_coeffs(c_re: np.ndarray, c_im: np.ndarray, max_harmonic: int, max_k: int = 16) -> list[dict[str, float | int]]:
@@ -639,9 +644,11 @@ def predict_from_params(
         "params": cleaned,
         "ai_points": ai_pts.round(4).tolist(),
         "ai_image_b64": _img_tensor_to_b64_png(ai_img),
+        "ai_hd_image_b64": _pil_to_b64_png(render_curve_image(ai_pts, size=DEFAULT_EXPORT_IMAGE_SIZE)),
         "ai_spectrum": _spectrum_bars_from_coeffs(c_re, c_im, model.max_harmonic, max_k=16),
         "gt_points": gt_pts.round(4).tolist(),
         "gt_image_b64": _img_tensor_to_b64_png(gt_img),
+        "gt_hd_image_b64": _pil_to_b64_png(render_curve_image(gt_pts, size=DEFAULT_EXPORT_IMAGE_SIZE)),
         "gt_spectrum": gt["spectrum"],
         "gt_formula_str": gt["formula_str"],
         "gt_energy_pct": gt["energy_pct"],
@@ -707,14 +714,34 @@ import json
 from pathlib import Path
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageDraw
 from model_arch import ConditionalFourierGenerator
+
+
+def _render_points_hd(pts: np.ndarray, size: int = 256) -> Image.Image:
+    size = max(64, int(size))
+    ss = 2 if size >= 256 else 4
+    hi = size * ss
+    canvas = Image.new("L", (hi, hi), 0)
+    draw = ImageDraw.Draw(canvas)
+    scale = hi * 0.43
+    cx = hi * 0.5
+    cy = hi * 0.5
+    xy = [(float(cx + p[0] * scale), float(cy + p[1] * scale)) for p in pts]
+    if len(xy) >= 3:
+        draw.polygon(xy, fill=85)
+        closed = xy + [xy[0]]
+        stroke_w = max(3, int(round(hi * (0.017 if size >= 128 else 0.036))))
+        draw.line(closed, fill=255, width=stroke_w, joint="curve")
+    return canvas.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Inferencia paramétrica Fourier AI Lab")
     parser.add_argument("--params", type=str, default={json.dumps(example_params)}, help="JSON con parámetros")
-    parser.add_argument("--out", type=str, default="sintesis_ia.png", help="Ruta imagen PNG 64x64 de salida")
+    parser.add_argument("--out", type=str, default="sintesis_ia.png", help="Ruta imagen PNG de salida")
+    parser.add_argument("--size", type=int, default={DEFAULT_EXPORT_IMAGE_SIZE}, help="Resolución HD en px (por defecto {DEFAULT_EXPORT_IMAGE_SIZE})")
+    parser.add_argument("--raw-cnn", action="store_true", help="Guarda el mapa espacial directo 64x64 de la CNN")
     args = parser.parse_args()
 
     meta = torch.load(Path(__file__).with_name("model.pt"), map_location="cpu", weights_only=False)
@@ -738,9 +765,13 @@ def main() -> None:
         pts = out["pred_pts"][0].numpy()
         img = torch.sigmoid(out["img_logits"][0]).numpy()
 
-    arr_u8 = np.clip(np.round(img * 255.0), 0, 255).astype(np.uint8)
-    Image.fromarray(arr_u8).save(args.out)
-    print(json.dumps({{"family_id": meta["family_id"], "points_shape": list(pts.shape), "saved_image": args.out}}))
+    if args.raw_cnn:
+        arr_u8 = np.clip(np.round(img * 255.0), 0, 255).astype(np.uint8)
+        pil_out = Image.fromarray(arr_u8, mode="L")
+    else:
+        pil_out = _render_points_hd(pts, size=args.size)
+    pil_out.save(args.out)
+    print(json.dumps({{"family_id": meta["family_id"], "points_shape": list(pts.shape), "image_size": list(pil_out.size), "saved_image": args.out}}))
 
 
 if __name__ == "__main__":
@@ -751,8 +782,8 @@ if __name__ == "__main__":
         f"Fourier AI Lab — Paquete de Inferencia Exportado ({dataset_id})\n"
         f"Familia base: {family_id}\n"
         f"Parámetros esperados ({len(param_keys)}): {', '.join(param_keys)}\n\n"
-        f"Ejemplo de ejecución:\n"
-        f"  python3 infer.py --params '{example_params}' --out salida.png\n"
+        f"Ejemplo de ejecución (render HD {DEFAULT_EXPORT_IMAGE_SIZE}x{DEFAULT_EXPORT_IMAGE_SIZE}):\n"
+        f"  python3 infer.py --params '{example_params}' --size {DEFAULT_EXPORT_IMAGE_SIZE} --out salida.png\n"
     )
 
     buf = io.BytesIO()

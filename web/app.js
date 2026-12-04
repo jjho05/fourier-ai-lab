@@ -29,6 +29,8 @@
     lastBenchPoints: [],
     lastGtSpectrum: null,
     lastAiSpectrum: null,
+    evalImageMode: 'hd',
+    lastPredBundle: null,
   };
 
   const el = {
@@ -54,6 +56,7 @@
     btnAppendSample: document.getElementById('btnAppendSample'),
     datasetIdInput: document.getElementById('datasetIdInput'),
     sampleCountInput: document.getElementById('sampleCountInput'),
+    datasetImageSizeSelect: document.getElementById('datasetImageSizeSelect'),
     btnGenerateDataset: document.getElementById('btnGenerateDataset'),
     btnDownloadZip: document.getElementById('btnDownloadZip'),
     btnInspectDataset: document.getElementById('btnInspectDataset'),
@@ -95,6 +98,10 @@
     overlayCanvas: document.getElementById('overlayCanvas'),
     aiImageOut: document.getElementById('aiImageOut'),
     gtImageOut: document.getElementById('gtImageOut'),
+    aiImgLabel: document.getElementById('aiImgLabel'),
+    gtImgLabel: document.getElementById('gtImgLabel'),
+    btnEvalModeHd: document.getElementById('btnEvalModeHd'),
+    btnEvalModeCnn: document.getElementById('btnEvalModeCnn'),
     inferErrStat: document.getElementById('inferErrStat'),
     inferIouStat: document.getElementById('inferIouStat'),
     spectrumChart: document.getElementById('spectrumChart'),
@@ -270,7 +277,7 @@
         body: JSON.stringify({ family_id: state.currentFamilyId, params: state.params }),
       });
       state.preview = data;
-      el.livePngPreview.src = data.image_b64;
+      el.livePngPreview.src = data.hd_image_b64 || data.image_b64;
       el.liveFormulaText.textContent = data.formula_str;
       el.energyBadge.textContent = `Energía: ${data.energy_pct}%`;
       renderHarmonicsTable(data.epicycles);
@@ -547,7 +554,8 @@
       el.galleryGrid.appendChild(card);
     }
 
-    el.datasetStatusText.textContent = `Dataset '${datasetId}' listo (${manifest.count} imágenes + CSV + NPZ).`;
+    const imgSz = Number(manifest.image_size || 64);
+    el.datasetStatusText.textContent = `Dataset '${datasetId}' listo (${manifest.count} imgs ${imgSz}×${imgSz} + CSV + NPZ).`;
     await Promise.all([checkTrainingState(datasetId), checkBenchmarkState(datasetId)]);
   }
 
@@ -728,6 +736,7 @@
     if (!datasetId) {
       state.lastLossHistory = [];
       state.lastLossMetrics = null;
+      state.lastPredBundle = null;
       drawLossChart([]);
       el.tabModelDot?.classList.remove('is-ready', 'is-busy');
       el.btnGoToEval?.classList.add('hidden');
@@ -818,7 +827,8 @@
       el.trainStatusBadge.className = 'metric-tag';
       el.trainStatusBadge.textContent = 'Sin modelo entrenado';
       el.trainErrorBadge.textContent = 'Error val: — px';
-      el.trainIouBadge.textContent = 'IoU imagen: — %';
+      el.trainIouBadge.textContent = 'IoU val: — %';
+      state.lastPredBundle = null;
       el.aiImageOut.src = BLANK_PIXEL;
       el.gtImageOut.src = BLANK_PIXEL;
       drawContourCanvas(el.aiPointsCanvas, []);
@@ -903,9 +913,23 @@
     }
   }
 
+  function refreshEvalImages() {
+    const useCnn = state.evalImageMode === 'cnn';
+    el.btnEvalModeHd?.classList.toggle('active', !useCnn);
+    el.btnEvalModeCnn?.classList.toggle('active', useCnn);
+    el.aiImageOut.classList.toggle('is-pixelated', useCnn);
+    el.gtImageOut.classList.toggle('is-pixelated', useCnn);
+    if (el.aiImgLabel) el.aiImgLabel.textContent = useCnn ? 'CNN 64×64' : 'IA HD 256×256';
+    if (el.gtImgLabel) el.gtImgLabel.textContent = useCnn ? 'Exacta 64×64' : 'Exacta 256×256';
+    const data = state.lastPredBundle;
+    if (!data) return;
+    el.aiImageOut.src = useCnn ? data.ai_image_b64 : (data.ai_hd_image_b64 || data.ai_image_b64);
+    el.gtImageOut.src = useCnn ? data.gt_image_b64 : (data.gt_hd_image_b64 || data.gt_image_b64);
+  }
+
   function applyPredictionBundle(data) {
-    el.aiImageOut.src = data.ai_image_b64;
-    el.gtImageOut.src = data.gt_image_b64;
+    state.lastPredBundle = data;
+    refreshEvalImages();
     drawContourCanvas(el.aiPointsCanvas, [{ pts: data.ai_points, color: '#f59e0b' }]);
     drawContourCanvas(el.gtPointsCanvas, [{ pts: data.gt_points, color: '#2dd4bf' }]);
     drawContourCanvas(el.overlayCanvas, [
@@ -1068,7 +1092,7 @@
       }),
     ]);
     state.preview = prevRes;
-    el.livePngPreview.src = prevRes.image_b64;
+    el.livePngPreview.src = prevRes.hd_image_b64 || prevRes.image_b64;
     el.liveFormulaText.textContent = prevRes.formula_str;
     el.energyBadge.textContent = `Energía: ${prevRes.energy_pct}%`;
     applyPredictionBundle(predRes);
@@ -1151,7 +1175,7 @@
       body: JSON.stringify({ family_id: state.currentFamilyId, params: state.params }),
     });
     state.preview = prev;
-    el.livePngPreview.src = prev.image_b64;
+    el.livePngPreview.src = prev.hd_image_b64 || prev.image_b64;
     el.liveFormulaText.textContent = prev.formula_str;
     el.energyBadge.textContent = `Energía: ${prev.energy_pct}%`;
     renderHarmonicsTable(prev.epicycles);
@@ -1187,6 +1211,14 @@
     el.btnOpenDrawFromEval?.addEventListener('click', () => {
       el.drawPadBox.classList.remove('hidden');
       renderDrawPad();
+    });
+    el.btnEvalModeHd?.addEventListener('click', () => {
+      state.evalImageMode = 'hd';
+      refreshEvalImages();
+    });
+    el.btnEvalModeCnn?.addEventListener('click', () => {
+      state.evalImageMode = 'cnn';
+      refreshEvalImages();
     });
     el.btnEvalDemo?.addEventListener('click', () => triggerDemoBootstrap(el.btnEvalDemo));
     el.btnDemoBootstrap.addEventListener('click', () => triggerDemoBootstrap(el.btnDemoBootstrap));
@@ -1387,8 +1419,9 @@
       stopMorph();
       const dsId = (el.datasetIdInput.value || '').trim() || `${state.currentFamilyId}_batch`;
       const count = Number(el.sampleCountInput.value || 240);
+      const imageSize = Number(el.datasetImageSizeSelect?.value || 256);
       el.btnGenerateDataset.disabled = true;
-      el.datasetStatusText.textContent = `Generando ${count} imágenes y vectores de parámetros...`;
+      el.datasetStatusText.textContent = `Generando ${count} imgs (${imageSize}×${imageSize}) y vectores...`;
       try {
         const res = await apiJson('/api/datasets/generate', {
           method: 'POST',
@@ -1397,20 +1430,13 @@
             family_id: state.currentFamilyId,
             count,
             dataset_id: dsId,
+            image_size: imageSize,
             seed: Math.floor(Math.random() * 99999),
           }),
         });
         await refreshDatasetList(res.manifest.dataset_id);
-        if (el.railAppendNote) {
-          el.railAppendNote.textContent = `Guardada en '${res.manifest.dataset_id}' (${res.manifest.count} muestras).`;
-          el.railAppendNote.classList.remove('hidden');
-        }
       } catch (err) {
         el.datasetStatusText.textContent = err.message;
-        if (el.railAppendNote) {
-          el.railAppendNote.textContent = err.message;
-          el.railAppendNote.classList.remove('hidden');
-        }
       } finally {
         el.btnGenerateDataset.disabled = false;
       }
@@ -1564,7 +1590,7 @@
         ctx.fillText(p.title, p.x + 16, 152);
         ctx.drawImage(p.canvas, p.x + 16, 172, 210, 210);
         if (p.img) {
-          ctx.imageSmoothingEnabled = false;
+          ctx.imageSmoothingEnabled = state.evalImageMode !== 'cnn';
           ctx.drawImage(p.img, p.x + 240, 206, 96, 96);
           ctx.imageSmoothingEnabled = true;
         } else {

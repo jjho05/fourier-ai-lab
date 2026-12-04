@@ -35,6 +35,7 @@ from .dataset_builder import (
     list_datasets,
 )
 from .fourier_engine import (
+    DEFAULT_EXPORT_IMAGE_SIZE,
     delete_custom_contour,
     evaluate_sample,
     list_families,
@@ -59,6 +60,7 @@ class GenerateDatasetRequest(BaseModel):
     count: int = Field(default=240, ge=16, le=1500)
     dataset_id: str | None = None
     seed: int = 2026
+    image_size: int = DEFAULT_EXPORT_IMAGE_SIZE
     custom_ranges: dict[str, tuple[float, float]] | None = None
 
 
@@ -156,13 +158,17 @@ def api_delete_custom_contour(family_id: str) -> dict[str, Any]:
 @app.post("/api/preview")
 def api_preview(req: PreviewRequest) -> dict[str, Any]:
     try:
-        res = evaluate_sample(req.family_id, req.params)
+        res = evaluate_sample(req.family_id, req.params, hd_size=DEFAULT_EXPORT_IMAGE_SIZE)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
-    buf = io.BytesIO()
-    res["image_64"].save(buf, format="PNG")
-    b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+    buf64 = io.BytesIO()
+    res["image_64"].save(buf64, format="PNG")
+    b64 = "data:image/png;base64," + base64.b64encode(buf64.getvalue()).decode("ascii")
+
+    buf_hd = io.BytesIO()
+    res.get("image_hd", res["image_64"]).save(buf_hd, format="PNG")
+    b64_hd = "data:image/png;base64," + base64.b64encode(buf_hd.getvalue()).decode("ascii")
     return {
         "family_id": res["family_id"],
         "params": res["params"],
@@ -172,6 +178,7 @@ def api_preview(req: PreviewRequest) -> dict[str, Any]:
         "formula_str": res["formula_str"],
         "energy_pct": res["energy_pct"],
         "image_b64": b64,
+        "hd_image_b64": b64_hd,
     }
 
 
@@ -184,6 +191,7 @@ def api_generate_dataset(req: GenerateDatasetRequest) -> dict[str, Any]:
             dataset_id=req.dataset_id,
             seed=req.seed,
             custom_ranges=req.custom_ranges,
+            image_size=req.image_size,
         )
     except (KeyError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -226,7 +234,7 @@ def api_inspect_dataset(dataset_id: str, limit: int = 12) -> dict[str, Any]:
 def api_bootstrap_demo() -> dict[str, Any]:
     demo_id = "demo_rosa_polar"
     if not (DATASETS_DIR / demo_id / "manifest.json").exists():
-        generate_parametric_dataset("rosa_polar", count=320, dataset_id=demo_id, seed=2026)
+        generate_parametric_dataset("rosa_polar", count=320, dataset_id=demo_id, seed=2026, image_size=DEFAULT_EXPORT_IMAGE_SIZE)
     status = get_training_status(demo_id)
     if not status.get("model_ready") and status.get("status") != "running":
         status = start_training(demo_id, epochs=80, batch_size=32, lr=3e-3, seed=42, blocking=False)

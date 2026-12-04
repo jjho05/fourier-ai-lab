@@ -19,12 +19,14 @@ from PIL import Image
 
 from .fourier_engine import (
     CUSTOM_CONTOURS,
+    DEFAULT_EXPORT_IMAGE_SIZE,
     IMG_SIZE,
     NUM_POINTS,
     clamp_params,
     ensure_custom_contour_registered,
     evaluate_sample,
     get_family_schema,
+    validate_image_size,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -106,6 +108,7 @@ def _write_dataset_artifacts(
     images_arr: np.ndarray,
     raw_params_arr: np.ndarray,
     mode: str,
+    image_size: int = DEFAULT_EXPORT_IMAGE_SIZE,
 ) -> dict[str, Any]:
     ds_dir.mkdir(parents=True, exist_ok=True)
     img_dir = ds_dir / "images"
@@ -162,7 +165,8 @@ def _write_dataset_artifacts(
         "equation_template": schema["equation_template"],
         "mode": mode,
         "count": len(records),
-        "image_size": IMG_SIZE,
+        "image_size": int(image_size),
+        "tensor_image_size": IMG_SIZE,
         "num_points": NUM_POINTS,
         "param_specs": schema["params"],
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -180,10 +184,12 @@ def generate_parametric_dataset(
     dataset_id: str | None = None,
     seed: int = 2026,
     custom_ranges: dict[str, tuple[float, float]] | None = None,
+    image_size: int = DEFAULT_EXPORT_IMAGE_SIZE,
 ) -> dict[str, Any]:
-    """Genera un dataset completo (PNGs + puntos + CSV + JSONL + NPZ) barriendo parámetros."""
+    """Genera un dataset completo (PNGs HD + puntos + CSV + JSONL + NPZ) barriendo parámetros."""
     t0 = time.perf_counter()
     count = max(16, min(1500, int(count)))
+    image_size = validate_image_size(image_size)
     schema = get_family_schema(family_id)
 
     if not dataset_id:
@@ -206,9 +212,10 @@ def generate_parametric_dataset(
     raw_params_list: list[list[float]] = []
 
     for i, p_dict in enumerate(param_dicts, 1):
-        res = evaluate_sample(family_id, p_dict)
+        res = evaluate_sample(family_id, p_dict, hd_size=image_size)
         fname = f"sample_{i:04d}.png"
-        res["image_64"].save(str(img_dir / fname), format="PNG")
+        png_out = res.get("image_hd", res["image_64"])
+        png_out.save(str(img_dir / fname), format="PNG")
 
         pts_list.append(res["points"])
         imgs_list.append(res["image_array"])
@@ -233,6 +240,7 @@ def generate_parametric_dataset(
         images_arr=np.stack(imgs_list, axis=0),
         raw_params_arr=np.asarray(raw_params_list, dtype=np.float32),
         mode="batch_parametric",
+        image_size=image_size,
     )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 1)
     manifest["generation_ms"] = elapsed_ms
@@ -250,7 +258,6 @@ def append_manual_sample(
     ds_dir = _dataset_dir(dataset_id)
     schema = get_family_schema(family_id)
     param_keys = [p["key"] for p in schema["params"]]
-    res = evaluate_sample(family_id, clamp_params(family_id, raw_params))
 
     records: list[dict[str, Any]] = []
     pts_list: list[np.ndarray] = []
@@ -260,6 +267,7 @@ def append_manual_sample(
     manifest_path = ds_dir / "manifest.json"
     npz_path = ds_dir / "tensors.npz"
     jsonl_path = ds_dir / "dataset.jsonl"
+    target_image_size = DEFAULT_EXPORT_IMAGE_SIZE
 
     if manifest_path.exists() and npz_path.exists() and jsonl_path.exists():
         prev_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -268,6 +276,7 @@ def append_manual_sample(
                 f"El dataset '{dataset_id}' pertenece a '{prev_manifest['family_id']}', "
                 f"no se puede mezclar con '{family_id}'."
             )
+        target_image_size = validate_image_size(prev_manifest.get("image_size", DEFAULT_EXPORT_IMAGE_SIZE))
         with np.load(str(npz_path)) as npz:
             pts_list = list(npz["Y_points"])
             imgs_list = list(npz["Y_images"])
@@ -276,11 +285,12 @@ def append_manual_sample(
             if line.strip():
                 records.append(json.loads(line))
 
+    res = evaluate_sample(family_id, clamp_params(family_id, raw_params), hd_size=target_image_size)
     idx = len(records) + 1
     img_dir = ds_dir / "images"
     img_dir.mkdir(parents=True, exist_ok=True)
     fname = f"sample_{idx:04d}.png"
-    res["image_64"].save(str(img_dir / fname), format="PNG")
+    res.get("image_hd", res["image_64"]).save(str(img_dir / fname), format="PNG")
 
     new_rec = {
         "sample_id": f"sample_{idx:04d}",
@@ -304,6 +314,7 @@ def append_manual_sample(
         images_arr=np.stack(imgs_list, axis=0),
         raw_params_arr=np.asarray(raw_params_list, dtype=np.float32),
         mode="interactive_curated",
+        image_size=target_image_size,
     )
     return {"manifest": manifest, "added": new_rec}
 

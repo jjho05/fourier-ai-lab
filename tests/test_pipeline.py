@@ -56,6 +56,7 @@ from backend.fourier_engine import (  # noqa: E402
     list_families,
     normalize_polyline_points,
     register_contour_from_image_bytes,
+    validate_image_size,
 )
 from backend.server import app  # noqa: E402
 
@@ -72,9 +73,10 @@ class FourierAILabPipelineTests(unittest.TestCase):
         self.assertTrue({"rosa_polar", "superformula", "lissajous", "contorno_pi", "contorno_engranaje"}.issubset(fam_ids))
 
         res_low = evaluate_sample("rosa_polar", {"petals": 5, "modulation": 0.45, "harmonics_m": 4})
-        res_high = evaluate_sample("rosa_polar", {"petals": 5, "modulation": 0.45, "harmonics_m": 40})
+        res_high = evaluate_sample("rosa_polar", {"petals": 5, "modulation": 0.45, "harmonics_m": 40}, hd_size=256)
         self.assertEqual(res_low["points"].shape, (NUM_POINTS, 2))
         self.assertEqual(res_low["image_array"].shape, (IMG_SIZE, IMG_SIZE))
+        self.assertEqual(res_high["image_hd"].size, (256, 256))
         self.assertLessEqual(res_low["energy_pct"], res_high["energy_pct"])
         self.assertGreater(res_high["energy_pct"], 95.0)
         self.assertIn("e^(i·", res_high["formula_str"])
@@ -117,6 +119,9 @@ class FourierAILabPipelineTests(unittest.TestCase):
         self.assertTrue(reg_adp["family_id"].startswith("custom_"))
 
     def test_dataset_generation_append_and_zip_export(self) -> None:
+        with self.assertRaises(ValueError):
+            validate_image_size(999)
+
         ds_id = "_test_ds_super"
         self.addCleanup(_cleanup_dataset, ds_id)
 
@@ -153,6 +158,8 @@ class FourierAILabPipelineTests(unittest.TestCase):
 
         img_path = get_sample_image_path(ds_id, "sample_0025.png")
         self.assertTrue(img_path.exists())
+        with Image.open(img_path) as sample_im:
+            self.assertEqual(sample_im.size, (256, 256))
 
         zip_bytes = export_dataset_zip_bytes(ds_id)
         with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
@@ -197,6 +204,8 @@ class FourierAILabPipelineTests(unittest.TestCase):
         self.assertEqual(len(pred["gt_spectrum"]), 16)
         self.assertTrue(pred["ai_image_b64"].startswith("data:image/png;base64,"))
         self.assertTrue(pred["gt_image_b64"].startswith("data:image/png;base64,"))
+        self.assertTrue(pred["ai_hd_image_b64"].startswith("data:image/png;base64,"))
+        self.assertTrue(pred["gt_hd_image_b64"].startswith("data:image/png;base64,"))
         self.assertGreater(pred["comparison"]["image_iou_pct"], 25.0)
         self.assertLess(pred["comparison"]["point_error_px_256"], 35.0)
 
@@ -254,7 +263,17 @@ class FourierAILabPipelineTests(unittest.TestCase):
             )
             self.assertIn("points_shape", proc.stdout)
             with Image.open(out_png) as gen_img:
-                self.assertEqual(gen_img.size, (IMG_SIZE, IMG_SIZE))
+                self.assertEqual(gen_img.size, (256, 256))
+            raw_png = bdir / "raw.png"
+            subprocess.run(
+                [sys.executable, "infer.py", "--raw-cnn", "--out", str(raw_png)],
+                cwd=str(bdir),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            with Image.open(raw_png) as raw_img:
+                self.assertEqual(raw_img.size, (IMG_SIZE, IMG_SIZE))
 
         # La perturbación latente (aleatoria y 2D explícita) produce variación controlada
         pred_var = predict_from_params(ds_id, unseen, latent_noise_std=0.65, seed=99)
@@ -276,6 +295,7 @@ class FourierAILabPipelineTests(unittest.TestCase):
         prev = client.post("/api/preview", json={"family_id": "lissajous", "params": {"freq_x": 3, "freq_y": 4}})
         self.assertEqual(prev.status_code, 200)
         self.assertTrue(prev.json()["image_b64"].startswith("data:image/png;base64,"))
+        self.assertTrue(prev.json()["hd_image_b64"].startswith("data:image/png;base64,"))
 
         # Validación de ID contra path traversal
         with self.assertRaises(ValueError):

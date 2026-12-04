@@ -15,9 +15,19 @@ from PIL import Image, ImageDraw
 
 NUM_POINTS = 128
 IMG_SIZE = 64
+DEFAULT_EXPORT_IMAGE_SIZE = 256
+ALLOWED_EXPORT_IMAGE_SIZES = (64, 128, 256, 512)
 PREVIEW_SIZE = 256
 CUSTOM_CONTOURS_DIR = Path(__file__).resolve().parent.parent / "custom_contours"
 _CUSTOM_ID_RE = re.compile(r"^custom_\d+$")
+
+
+def validate_image_size(size: int) -> int:
+    val = int(size)
+    if val not in ALLOWED_EXPORT_IMAGE_SIZES:
+        allowed = ", ".join(str(s) for s in ALLOWED_EXPORT_IMAGE_SIZES)
+        raise ValueError(f"Resolución inválida ({val}px). Usa una de: {allowed}.")
+    return val
 
 
 @dataclass(frozen=True)
@@ -577,8 +587,10 @@ def _format_live_formula(c_final: np.ndarray, m_cut: int) -> tuple[str, list[dic
 
 
 def render_curve_image(pts: np.ndarray, size: int = IMG_SIZE) -> Image.Image:
-    """Renderiza el contorno cerrado y suave como imagen PNG de alto contraste para CNN/galería."""
-    hi = size * 4
+    """Renderiza el contorno cerrado y suave como imagen PNG (64px CNN o HD 128–512px) con LANCZOS."""
+    size = max(32, int(size))
+    ss = 2 if size >= 256 else (3 if size >= 128 else 4)
+    hi = size * ss
     canvas = Image.new("L", (hi, hi), 0)
     draw = ImageDraw.Draw(canvas)
 
@@ -590,7 +602,8 @@ def render_curve_image(pts: np.ndarray, size: int = IMG_SIZE) -> Image.Image:
     if len(xy) >= 3:
         draw.polygon(xy, fill=85)
         closed_xy = xy + [xy[0]]
-        stroke_w = max(3, int(round(hi * 0.036)))
+        stroke_ratio = 0.017 if size >= 128 else 0.036
+        stroke_w = max(3, int(round(hi * stroke_ratio)))
         draw.line(closed_xy, fill=255, width=stroke_w, joint="curve")
 
     return canvas.resize((size, size), Image.Resampling.LANCZOS)
@@ -608,8 +621,12 @@ def compute_spectrum_bars(pts: np.ndarray, max_k: int = 16) -> list[dict[str, fl
     return bars
 
 
-def evaluate_sample(family_id: str, raw_params: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Evalúa una combinación de parámetros y devuelve puntos, fórmula, energía e imagen."""
+def evaluate_sample(
+    family_id: str,
+    raw_params: dict[str, Any] | None = None,
+    hd_size: int | None = None,
+) -> dict[str, Any]:
+    """Evalúa una combinación de parámetros y devuelve puntos, fórmula, energía e imágenes."""
     params = clamp_params(family_id, raw_params)
 
     if family_id == "contorno_pi":
@@ -625,8 +642,9 @@ def evaluate_sample(family_id: str, raw_params: dict[str, Any] | None = None) ->
     formula_str, epicycles = _format_live_formula(c_final, m_cut)
     img_64 = render_curve_image(pts, size=IMG_SIZE)
     img_array = np.asarray(img_64, dtype=np.float32) / 255.0
+    img_hd = img_64 if hd_size == IMG_SIZE else (render_curve_image(pts, size=hd_size) if hd_size else None)
 
-    return {
+    out: dict[str, Any] = {
         "family_id": family_id,
         "params": params,
         "points": pts,  # (128, 2) float32
@@ -637,3 +655,6 @@ def evaluate_sample(family_id: str, raw_params: dict[str, Any] | None = None) ->
         "image_64": img_64,
         "image_array": img_array,
     }
+    if img_hd is not None:
+        out["image_hd"] = img_hd
+    return out
