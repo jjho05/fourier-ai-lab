@@ -64,7 +64,7 @@ Definidas en [`backend/fourier_engine.py`](backend/fourier_engine.py):
 | :--- | :--- | :--- | :--- |
 | `contorno_pi` | Polígono discreto del símbolo `π` | Perturbación por bandas sobre `cₖ = FFT(z)/128` | `harmonics_m` (`2..56`), `harm1_gain` (`0.65..1.40`), `harm2_gain` (`0.20..2.20`), `harm3_gain` (`0.10..2.20`), `phase_twist` (`-1.10..1.10`), `anisotropy` (`0.65..1.45`), `rotation_deg` (`-90..90°`) |
 | `contorno_engranaje` | Silueta mecánica dentada (8 dientes) | Perturbación espectral sobre `FFT` | Igual conjunto espectral (`harm3_gain` desde `0.15`) |
-| `custom_*` | Imagen PNG/JPG subida o trazo dibujado en el **Draw Pad** | Remuestreo uniforme por longitud de arco a `128` muestras + extracción de contorno OpenCV | Mismo esquema espectral `contorno_pi`, persistido en `custom_contours/custom_<id>.json` para sobrevivir reinicios |
+| `custom_*` | Imagen PNG/JPG subida o trazo dibujado en el **Draw Pad** | Remuestreo uniforme por longitud de arco a `128` muestras + extracción de contorno OpenCV | Mismo esquema espectral `contorno_pi`, persistido en `custom_contours/custom_<id>.json` (y embebido en `manifest.json` de cada dataset generado) |
 
 **Extracción robusta en imágenes (`_contours_from_gray`):**
 - Soporta canales alfa transparentes, imágenes con fondo claro u oscuro (detección automática por mediana de bordes), umbral de **Otsu** y respaldo automático con **umbral adaptativo gaussiano + cierre morfológico** (`mode="adaptive"`) para fotografías reales con sombras desiguales, además de inversión manual de polaridad (`invert=True`).
@@ -87,7 +87,7 @@ Cada dataset guardado en `datasets/<dataset_id>/` contiene:
 | `metadata.csv` | CSV UTF-8 | `sample_id`, `image_file`, `family_id`, `energy_pct`, `formula_str` y cada parámetro |
 | `dataset.jsonl` | JSON Lines | Registro estructurado por muestra |
 | `tensors.npz` | NumPy comprimido | `X_params` `(N, P)` en `[-1, 1]`, `raw_params` `(N, P)`, `Y_points` `(N, 128, 2)`, `Y_images` `(N, 64, 64)`, `param_keys`, `param_mins`, `param_maxs` |
-| `manifest.json` | JSON | Metadatos de familia, rangos, conteo y fecha UTC |
+| `manifest.json` | JSON | Metadatos de familia, rangos, conteo, fecha UTC y `custom_contour_points` (si aplica) |
 
 ---
 
@@ -119,24 +119,24 @@ Implementada en [`backend/model_arch.py`](backend/model_arch.py) y entrenada en 
   - Reconstrucción visual `0.55·L1 + 0.25·BCEWithLogits + 0.45·SoftDice` (`1.05×`)
   - Entrenamiento conjunto del inversor con perturbación gaussiana leve `σ=0.014` (`1.4×`)
   - Divergencia `KL` en los pasos del encoder (`0.008×`)
-- **Selección del mejor modelo:** restaura automáticamente los pesos con menor `val_loss` (`best_epoch`) al finalizar las épocas y los guarda en `models/<dataset_id>.pt`.
+- **Selección del mejor modelo:** restaura automáticamente los pesos con menor `val_loss` (`best_epoch`) al finalizar las épocas y los guarda junto con `history` y métricas en `models/<dataset_id>.pt` (y el benchmark de escalamiento en `models/<dataset_id>.bench.json`).
 - **Aceleración:** detecta automáticamente Apple Silicon **`mps`** (`torch.backends.mps.is_available()`) con respaldo transparente a **`cpu`**.
 
 ---
 
 ## 6. Funcionalidades del Laboratorio Interactivo
 
-- **Simulación por Epiciclos en Tiempo Real:** animación vectorial rotatoria sobre los armónicos dominantes, porcentaje de energía de Parseval y vista `64×64` equivalente al tensor visual.
-- **Draw Pad (Trazo a Mano Alzada):** dibuja cualquier figura cerrada con mouse/trackpad/pantalla táctil para guardarla como contorno FFT persistente o pasársela al inversor IA.
-- **⚡ Demo Instantánea:** botón superior que genera y entrena `demo_rosa_polar` (`320` muestras, `80` épocas) o lo carga inmediatamente si ya existe.
+- **Simulación por Epiciclos en Tiempo Real:** animación vectorial rotatoria sobre los armónicos dominantes, ecuación analítica base, tabla en vivo de los 4 armónicos principales (`k`, `|cₖ|`, peso `%` y fase), porcentaje de energía de Parseval y vista `64×64` equivalente al tensor visual.
+- **Draw Pad (Trazo a Mano Alzada):** dibuja cualquier figura cerrada con mouse/trackpad/pantalla táctil (validando trazos de extensión no nula) para guardarla como contorno FFT persistente o pasársela al inversor IA.
+- **Demo instantánea:** botón superior que genera y entrena `demo_rosa_polar` (`320` muestras, `80` épocas) o lo carga inmediatamente si ya existe.
 - **Inspector de Dataset (CSV + Tensores):** modal que muestra las dimensiones exactas de `tensors.npz` y una tabla legible de `metadata.csv`.
 - **Comparativa Directa + Espectro `|cₖ|`:** enfrenta en vivo la curva y PNG generados por PyTorch contra la evaluación exacta de Fourier, calcula error medio de contorno (`px` en lienzo `256×256`) y similitud visual `IoU (%)`, y grafica lado a lado las amplitudes armónicas `k = 1..16`.
 - **Morphing `A → B` Automático y Manual:** guarda estados `A` y `B`, anima su transición continua o permite arrastrar manualmente el slider `t ∈ [0, 1]` cuadro por cuadro.
 - **Explorador Latente 2D (`z₁, z₂`) + Ruido Latente:** pad cartesiano `[-2, 2]²` para dirigir deformaciones en el espacio latente aprendido por el CVAE.
-- **Benchmark de Escalamiento (`25% → 60% → 100%`):** entrena 3 subconjuntos crecientes sobre una validación fija compartida para visualizar experimentalmente la reducción del error conforme crece el dataset.
+- **Benchmark de Escalamiento (`25% → 60% → 100%`):** entrena 3 subconjuntos crecientes sobre una validación fija compartida para visualizar experimentalmente la reducción del error conforme crece el dataset (con resultados persistidos por dataset en `.bench.json`).
 - **Exportación Doble:**
   1. `Exportar .py`: `.zip` autocontenido con `model.pt`, `model_arch.py`, script CLI `infer.py` y `README.txt`.
-  2. `📷 Lámina PNG`: genera un póster comparativo `1200×640` listo para presentaciones o reportes.
+  2. `Lámina PNG`: genera un póster comparativo `1200×640` listo para presentaciones o reportes.
 
 ---
 
@@ -233,9 +233,9 @@ fourier-ai-lab/
 │   ├── ai_trainer.py              # Entrenamiento MPS/CPU, Best-Val, benchmark y paquete infer.py
 │   └── server.py                  # Servidor FastAPI y API REST
 ├── web/
-│   ├── index.html                 # Laboratorio interactivo (4 etapas + modal CSV/NPZ)
-│   ├── styles.css                 # Sistema visual dark-mode científico responsivo
-│   └── app.js                     # Animación de epiciclos, Draw Pad, Morphing, Pad 2D y gráficas
+│   ├── index.html                 # Mesa de trabajo científica (rail paramétrico, simulación + dataset/PyTorch, evaluación y modal CSV/NPZ)
+│   ├── styles.css                 # Sistema visual dark-mode Obsidian científico responsivo
+│   └── app.js                     # Animación de epiciclos, tabla armónica, Draw Pad, Morphing, Pad 2D y gráficas
 ├── tests/
 │   └── test_pipeline.py           # Pruebas de integración backend, PyTorch, CLI y API HTTP
 ├── custom_contours/               # Contornos personalizados persistidos en ejecución (.gitkeep)
